@@ -4,12 +4,16 @@ import AVFoundation
 import MusicKit
 #endif
 
-/// Local PCM playback provider wrapping `TapeAudioEngine` + optional `TapeDSPProcessor`.
+/// Local PCM playback provider wrapping `TapeAudioEngine` + LIVE `TapeDSPProcessor` (`dspCore`).
 @MainActor
 final class LocalAudioProvider: PlaybackProvider {
     let sourceType: PlaybackSourceType = .local
     let engine: TapeAudioEngine
-    let dsp = TapeDSPProcessor()
+
+    var dspParameters: TapeDSPProcessor.Parameters {
+        get { engine.dspCore.dspParameters }
+        set { engine.dspCore.dspParameters = newValue }
+    }
 
     var onTrackAdvanced: ((Deck.Ticket, Int) -> Void)?
     var onNaturalEnd: ((Deck.Ticket) -> Void)?
@@ -18,7 +22,7 @@ final class LocalAudioProvider: PlaybackProvider {
     init(engine: TapeAudioEngine) {
         self.engine = engine
         engine.onTrackAdvanced = { [weak self] ticket, nextTrack in
-            self?.dsp.resetState()
+            self?.engine.dspCore.resetDSPState()
             self?.onTrackAdvanced?(ticket, nextTrack)
         }
         engine.onPlaybackEnded = { [weak self] ticket in
@@ -32,12 +36,12 @@ final class LocalAudioProvider: PlaybackProvider {
     func prepare(tape: TapeRecord, resolveLocalURL: (TrackRecord) -> URL) async throws -> [Double?] {
         let urls = tape.tracks.map(resolveLocalURL)
         let durations = try engine.prepare(urls: urls)
-        dsp.resetState()
+        engine.dspCore.resetDSPState()
         return durations.map { Optional($0) }
     }
 
     func start(ticket: Deck.Ticket, track: Int, at seconds: Double) async throws {
-        dsp.resetState()
+        engine.dspCore.resetDSPState()
         try engine.start(ticket: ticket, track: track, at: seconds)
     }
 
@@ -80,19 +84,22 @@ final class MockMusicKitProvider: PlaybackProvider {
             TapeRecord(
                 id: "mock-am-midnight-city",
                 title: "Midnight City (Apple Music Mock)",
+                artist: "APPLE MUSIC · CATALOG MOCK",
                 isBuiltInDemo: false,
                 sourceType: .mockAppleMusic,
                 tracks: [
                     TrackRecord(id: "am-1", title: "01 · Neon Overpass", fileName: "", duration: 16.0, fileExtension: "am", catalogID: "1001"),
-                    TrackRecord(id: "am-2", title: "02 · Rainy Platform", fileName: "", duration: nil, fileExtension: "am", catalogID: "1002")
+                    TrackRecord(id: "am-2", title: "02 · Rainy Platform (Unknown Duration)", fileName: "", duration: nil, fileExtension: "am", catalogID: "1002")
                 ],
                 resume: nil,
                 accentHex: "#2F6690",
+                builtInCoverStyle: "night-train",
                 createdAt: Date()
             ),
             TapeRecord(
                 id: "mock-am-tokyo-84",
-                title: "Tokyo 1984 (Apple Music Mock)",
+                title: "Shibuya FM (Apple Music Mock)",
+                artist: "APPLE MUSIC · CATALOG MOCK",
                 isBuiltInDemo: false,
                 sourceType: .mockAppleMusic,
                 tracks: [
@@ -101,6 +108,7 @@ final class MockMusicKitProvider: PlaybackProvider {
                 ],
                 resume: nil,
                 accentHex: "#C75B39",
+                builtInCoverStyle: "tokyo-84",
                 createdAt: Date()
             )
         ]
@@ -171,9 +179,10 @@ final class MockMusicKitProvider: PlaybackProvider {
     }
 }
 
-/// Production MusicKit adapter (P09 / B02 / H02).
-/// Compiles cleanly against `iphoneos` SDK; real DRM playback is `Device-Verification Pending`
-/// because iOS Simulator does not support signed-in Apple Music DRM playback.
+/// Production MusicKit adapter (P09 / B02 / H02 / P0-02).
+/// Resolves real `Song` items from `TrackRecord.catalogID` via `MusicCatalogResourceRequest<Song>`,
+/// assigns `ApplicationMusicPlayer.shared.queue`, and polls/tracks playback transitions.
+/// Real DRM playback remains `Device-Verification Pending` (iOS Simulator has no Apple Music DRM).
 @MainActor
 final class MusicKitProvider: PlaybackProvider {
     let sourceType: PlaybackSourceType = .appleMusic
@@ -183,6 +192,9 @@ final class MusicKitProvider: PlaybackProvider {
 
     private var activeTicket: Deck.Ticket?
     private var currentTrack = 0
+    #if canImport(MusicKit) && os(iOS)
+    private var resolvedSongs: [Song] = []
+    #endif
 
     func requestAuthorization() async -> PlaybackAuthState {
         #if canImport(MusicKit) && os(iOS)
@@ -209,7 +221,19 @@ final class MusicKitProvider: PlaybackProvider {
         guard sub?.canPlayCatalogContent == true else {
             throw PlaybackFailure.unauthorized(.noSubscription)
         }
-        return tape.tracks.map(\.duration)
+        let ids = tape.tracks.compactMap { $0.catalogID }.map { MusicItemID($0) }
+        guard !ids.isEmpty else {
+            throw PlaybackFailure.trackUnavailable("缺少 Apple Music Catalog ID")
+        }
+        let request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids)
+        let response = try await request.response()
+        let songByID = Dictionary(uniqueKeysWithValues: response.items.map { ($0.id, $0) })
+        let orderedSongs = ids.compactMap { songByID[$0] }
+        guard !orderedSongs.isEmpty else {
+            throw PlaybackFailure.trackUnavailable(tape.title)
+        }
+        resolvedSongs = orderedSongs
+        return orderedSongs.map(\.duration)
         #else
         throw PlaybackFailure.providerUnavailable("当前平台不支持 MusicKit 播放")
         #endif
@@ -217,10 +241,16 @@ final class MusicKitProvider: PlaybackProvider {
 
     func start(ticket: Deck.Ticket, track: Int, at seconds: Double) async throws {
         #if canImport(MusicKit) && os(iOS)
+        guard resolvedSongs.indices.contains(track) else {
+            throw PlaybackFailure.invalidPosition
+        }
         activeTicket = ticket
         currentTrack = track
         let player = ApplicationMusicPlayer.shared
-        player.playbackTime = seconds
+        let slice = Array(resolvedSongs[track...])
+        player.queue = ApplicationMusicPlayer.Queue(for: slice, startingAt: slice.first)
+        try await player.prepareToPlay()
+        player.playbackTime = max(0, seconds)
         try await player.play()
         #else
         throw PlaybackFailure.providerUnavailable("当前平台不支持 MusicKit 播放")
@@ -243,7 +273,20 @@ final class MusicKitProvider: PlaybackProvider {
     func readPosition() -> ProviderPosition? {
         #if canImport(MusicKit) && os(iOS)
         guard let ticket = activeTicket else { return nil }
-        let t = ApplicationMusicPlayer.shared.playbackTime
+        let player = ApplicationMusicPlayer.shared
+        // Detect queue advancement or natural end on real device
+        if let entryID = player.queue.currentEntry?.item?.id,
+           let matchedIndex = resolvedSongs.firstIndex(where: { $0.id == entryID }),
+           matchedIndex != currentTrack {
+            currentTrack = matchedIndex
+            onTrackAdvanced?(ticket, matchedIndex)
+        } else if player.state.playbackStatus == .stopped && player.playbackTime == 0 {
+            let endedTicket = ticket
+            halt()
+            onNaturalEnd?(endedTicket)
+            return nil
+        }
+        let t = player.playbackTime
         return ProviderPosition(ticket: ticket, track: currentTrack, offset: max(0, t), sampleRate: 44_100, hostTime: mach_absolute_time())
         #else
         return nil

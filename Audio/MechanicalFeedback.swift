@@ -22,7 +22,8 @@ final class MechanicalFeedback {
     /// Deterministic haptic event log for automated Simulator/Host contract verification (M05).
     private(set) var recordedHaptics: [HapticRecord] = []
 
-    private let engine = AVAudioEngine()
+    private var standaloneEngine: AVAudioEngine?
+    private weak var sharedAudioEngine: TapeAudioEngine?
     private let player = AVAudioPlayerNode()
     private var buffers: [SoundKind: AVAudioPCMBuffer] = [:]
     private var audioReady = false
@@ -36,7 +37,8 @@ final class MechanicalFeedback {
         case press, latch, release, doorOpen, doorClose, seat, jamStall, windRatchet
     }
 
-    init() {
+    init(sharedAudioEngine: TapeAudioEngine? = nil) {
+        self.sharedAudioEngine = sharedAudioEngine
         prepareAudio()
         prepareHaptics()
     }
@@ -98,8 +100,14 @@ final class MechanicalFeedback {
     private func prepareAudio() {
         let rate = 44_100.0
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return }
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
+        if let shared = sharedAudioEngine {
+            shared.attachAuxiliaryNode(player, format: format)
+        } else {
+            let local = AVAudioEngine()
+            local.attach(player)
+            local.connect(player, to: local.mainMixerNode, format: format)
+            standaloneEngine = local
+        }
         buffers[.press] = synthesizeTransient(format: format, duration: 0.022, freq: 920, noiseMix: 0.45, decay: 180, gain: 0.22)
         buffers[.latch] = synthesizeTransient(format: format, duration: 0.042, freq: 1480, noiseMix: 0.60, decay: 110, gain: 0.38)
         buffers[.release] = synthesizeTransient(format: format, duration: 0.036, freq: 680, noiseMix: 0.40, decay: 130, gain: 0.28)
@@ -132,8 +140,10 @@ final class MechanicalFeedback {
 
     private func play(_ kind: SoundKind) {
         guard sfxEnabled, audioReady, let buffer = buffers[kind] else { return }
-        if !engine.isRunning {
-            try? engine.start()
+        if let shared = sharedAudioEngine {
+            shared.ensureEngineRunningForAuxiliary()
+        } else if let local = standaloneEngine, !local.isRunning {
+            try? local.start()
         }
         player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
         if !player.isPlaying {

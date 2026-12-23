@@ -4,7 +4,6 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
     let id: String
     var title: String
     let fileName: String
-    /// Optional to support MusicKit songs whose duration may be nil (H03).
     let duration: Double?
     let fileExtension: String
     var catalogID: String?
@@ -37,12 +36,14 @@ struct ResumePoint: Codable, Equatable, Sendable {
 struct TapeRecord: Codable, Identifiable, Equatable, Sendable {
     let id: String
     var title: String
+    var artist: String
     let isBuiltInDemo: Bool
     var sourceType: PlaybackSourceType
     var tracks: [TrackRecord]
     var resume: ResumePoint?
     var accentHex: String
     var artworkVersion: Int
+    var builtInCoverStyle: String?
     var shellStyle: String
     let createdAt: Date
 
@@ -53,45 +54,50 @@ struct TapeRecord: Codable, Identifiable, Equatable, Sendable {
     init(
         id: String,
         title: String,
+        artist: String = "Original Session",
         isBuiltInDemo: Bool,
         sourceType: PlaybackSourceType = .local,
         tracks: [TrackRecord],
         resume: ResumePoint?,
         accentHex: String,
         artworkVersion: Int = 1,
+        builtInCoverStyle: String? = nil,
         shellStyle: String = "classic",
         createdAt: Date
     ) {
         self.id = id
         self.title = title
+        self.artist = artist
         self.isBuiltInDemo = isBuiltInDemo
         self.sourceType = sourceType
         self.tracks = tracks
         self.resume = resume
         self.accentHex = accentHex
         self.artworkVersion = artworkVersion
+        self.builtInCoverStyle = builtInCoverStyle
         self.shellStyle = shellStyle
         self.createdAt = createdAt
     }
 
-    // v0.4 index migration compatibility (missing sourceType/artworkVersion/shellStyle default cleanly)
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
+        artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? "Original Session"
         isBuiltInDemo = try c.decode(Bool.self, forKey: .isBuiltInDemo)
         sourceType = try c.decodeIfPresent(PlaybackSourceType.self, forKey: .sourceType) ?? .local
         tracks = try c.decode([TrackRecord].self, forKey: .tracks)
         resume = try c.decodeIfPresent(ResumePoint.self, forKey: .resume)
         accentHex = try c.decode(String.self, forKey: .accentHex)
         artworkVersion = try c.decodeIfPresent(Int.self, forKey: .artworkVersion) ?? 1
+        builtInCoverStyle = try c.decodeIfPresent(String.self, forKey: .builtInCoverStyle)
         shellStyle = try c.decodeIfPresent(String.self, forKey: .shellStyle) ?? "classic"
         createdAt = try c.decode(Date.self, forKey: .createdAt)
     }
 }
 
 struct LibraryIndex: Codable, Equatable, Sendable {
-    var version: Int = 2
+    var version: Int = 3
     var activeTapeID: String?
     var tapes: [TapeRecord]
 }
@@ -105,21 +111,34 @@ struct ImportCandidate: Sendable {
     var isValid: Bool { duration != nil && (duration ?? 0) > 0 && failureReason == nil }
 }
 
-/// Transactional local cassette library store (B01 & H03 hardened):
-/// - Candidate index is written & atomically committed BEFORE mutating in-memory `index`.
-/// - If index commit fails after moving files, `finalDir` is rolled back cleanly.
-/// - Corrupted existing `index.json` is NEVER overwritten with an empty library; it is backed up and throws `.corruptedIndex`.
-/// - `deleteTape` validates path and removes sandbox copy BEFORE committing index removal.
-final class LibraryStore {
+/// Write-ahead journal entry for crash-safe import & delete recovery (P0-03).
+private struct StoreJournal: Codable {
+    enum Operation: String, Codable { case importing, deleting }
+    let operation: Operation
+    let tapeID: String
+    let stagingDirName: String
+}
+
+/// Crash-safe transactional cassette library store (B01 & P0-03 hardened):
+/// - Uses a dedicated `journal.json` + `Quarantine/` (separate from `Staging/`).
+/// - On relaunch after crash during delete:
+///   - If `index.json` STILL references `tapeID`, restores `Quarantine/<id>` back to `Tapes/<id>` (NEVER loses live audio!).
+///   - If `index.json` NO LONGER references `tapeID`, finishes deleting `Quarantine/<id>`.
+/// - On relaunch after crash during import:
+///   - If `index.json` does NOT reference `tapeID`, cleans up orphaned `Tapes/<id>` or `Staging/<id>`.
+/// - Corrupted `index.json` is backed up and throws `.corruptedIndex` (never overwritten with empty library).
+final class LibraryStore: @unchecked Sendable {
     let rootURL: URL
     let tapesRootURL: URL
     let stagingRootURL: URL
+    let quarantineRootURL: URL
     let indexURL: URL
+    let journalURL: URL
+
     private let fm = FileManager.default
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    /// Optional fault-injection hook for automated transaction testing.
     var testFaultBeforeIndexWrite: (() throws -> Void)?
 
     private(set) var index: LibraryIndex
@@ -130,7 +149,9 @@ final class LibraryStore {
         self.rootURL = rootURL
         self.tapesRootURL = rootURL.appendingPathComponent("Tapes", isDirectory: true)
         self.stagingRootURL = rootURL.appendingPathComponent("Staging", isDirectory: true)
+        self.quarantineRootURL = rootURL.appendingPathComponent("Quarantine", isDirectory: true)
         self.indexURL = rootURL.appendingPathComponent("index.json")
+        self.journalURL = rootURL.appendingPathComponent("journal.json")
 
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -143,27 +164,60 @@ final class LibraryStore {
 
         try fm.createDirectory(at: tapesRootURL, withIntermediateDirectories: true)
         try fm.createDirectory(at: stagingRootURL, withIntermediateDirectories: true)
+        try fm.createDirectory(at: quarantineRootURL, withIntermediateDirectories: true)
 
         if fm.fileExists(atPath: indexURL.path) {
             let data = try Data(contentsOf: indexURL)
             do {
                 var loaded = try decoder.decode(LibraryIndex.self, from: data)
-                if loaded.version < 2 {
-                    loaded.version = 2
-                }
+                if loaded.version < 3 { loaded.version = 3 }
                 self.index = loaded
             } catch {
-                // B01: Preserve corrupted index as backup and refuse to overwrite with empty library!
                 let backup = rootURL.appendingPathComponent("index.corrupted.\(Int(Date().timeIntervalSince1970)).json")
                 try? fm.copyItem(at: indexURL, to: backup)
                 throw StoreError.corruptedIndex(backupPath: backup.path)
             }
         } else {
-            let initial = LibraryIndex(version: 2, activeTapeID: nil, tapes: [])
+            let initial = LibraryIndex(version: 3, activeTapeID: nil, tapes: [])
             self.index = initial
             try writeIndexAtomically(initial)
         }
+
+        // P0-03: Replay journal BEFORE cleaning staging so crashed deletes restore live audio copies!
+        recoverJournalIfNeeded()
         cleanUncommittedStaging()
+    }
+
+    private func recoverJournalIfNeeded() {
+        guard fm.fileExists(atPath: journalURL.path),
+              let data = try? Data(contentsOf: journalURL),
+              let journal = try? decoder.decode(StoreJournal.self, from: data) else {
+            return
+        }
+        let referenced = index.tapes.contains { $0.id == journal.tapeID }
+        let finalDir = tapesRootURL.appendingPathComponent(journal.tapeID, isDirectory: true)
+
+        switch journal.operation {
+        case .deleting:
+            let qDir = quarantineRootURL.appendingPathComponent(journal.stagingDirName, isDirectory: true)
+            if referenced {
+                // Index still references this tape -> crash happened BEFORE index commit -> RESTORE!
+                if fm.fileExists(atPath: qDir.path) && !fm.fileExists(atPath: finalDir.path) {
+                    try? fm.moveItem(at: qDir, to: finalDir)
+                }
+            } else {
+                // Index already removed this tape -> finish cleanup
+                try? fm.removeItem(at: qDir)
+            }
+        case .importing:
+            if !referenced {
+                // Index never committed this import -> remove orphaned finalDir if moved
+                try? fm.removeItem(at: finalDir)
+            }
+            let sDir = stagingRootURL.appendingPathComponent(journal.stagingDirName, isDirectory: true)
+            try? fm.removeItem(at: sDir)
+        }
+        try? fm.removeItem(at: journalURL)
     }
 
     func cleanUncommittedStaging() {
@@ -173,27 +227,45 @@ final class LibraryStore {
         }
     }
 
-    func ensureBuiltInDemoTape(tracks: [TrackRecord]) throws {
+    func ensureBuiltInTapes(_ builtIns: [TapeRecord]) throws {
         var candidate = index
-        if let idx = candidate.tapes.firstIndex(where: { $0.id == Self.demoTapeID }) {
-            if candidate.tapes[idx].tracks != tracks {
-                candidate.tapes[idx].tracks = tracks
-                try commitCandidate(candidate)
+        var changed = false
+        for (insertIdx, builtIn) in builtIns.enumerated() {
+            if let existing = candidate.tapes.firstIndex(where: { $0.id == builtIn.id }) {
+                if candidate.tapes[existing].tracks != builtIn.tracks ||
+                    candidate.tapes[existing].builtInCoverStyle != builtIn.builtInCoverStyle ||
+                    candidate.tapes[existing].artist != builtIn.artist {
+                    let oldResume = candidate.tapes[existing].resume
+                    var updated = builtIn
+                    updated.resume = oldResume
+                    candidate.tapes[existing] = updated
+                    changed = true
+                }
+            } else {
+                let targetIdx = min(insertIdx, candidate.tapes.count)
+                candidate.tapes.insert(builtIn, at: targetIdx)
+                changed = true
             }
-            return
         }
+        if changed {
+            try commitCandidate(candidate)
+        }
+    }
+
+    func ensureBuiltInDemoTape(tracks: [TrackRecord]) throws {
         let demo = TapeRecord(
             id: Self.demoTapeID,
-            title: "DEMO TAPE · 示例磁带",
+            title: "深夜电车 · Night Train",
+            artist: "T-01 Original Session",
             isBuiltInDemo: true,
             sourceType: .local,
             tracks: tracks,
             resume: nil,
             accentHex: "#E85D2A",
+            builtInCoverStyle: "night-train",
             createdAt: Date()
         )
-        candidate.tapes.insert(demo, at: 0)
-        try commitCandidate(candidate)
+        try ensureBuiltInTapes([demo])
     }
 
     func trackURL(tapeID: String, track: TrackRecord) -> URL {
@@ -202,7 +274,8 @@ final class LibraryStore {
             .appendingPathComponent(track.fileName)
     }
 
-    func commitImport(title: String, orderedCandidates: [ImportCandidate], accentHex: String = "#D95D2B") throws -> TapeRecord {
+    /// Performs staging copy off-main-thread safely and commits index with write-ahead journal.
+    func commitImport(title: String, artist: String = "本地专辑", orderedCandidates: [ImportCandidate], accentHex: String = "#D95D2B") throws -> TapeRecord {
         let valid = orderedCandidates.filter { $0.isValid }
         guard !valid.isEmpty else { throw StoreError.noValidTracks }
 
@@ -229,6 +302,7 @@ final class LibraryStore {
                 ))
             }
 
+            try writeJournal(StoreJournal(operation: .importing, tapeID: tapeID, stagingDirName: tapeID))
             try fm.moveItem(at: stagingDir, to: finalDir)
             movedToFinal = true
 
@@ -236,6 +310,7 @@ final class LibraryStore {
             let record = TapeRecord(
                 id: tapeID,
                 title: trimmedTitle.isEmpty ? "未命名磁带" : trimmedTitle,
+                artist: artist,
                 isBuiltInDemo: false,
                 sourceType: .local,
                 tracks: trackRecords,
@@ -245,16 +320,16 @@ final class LibraryStore {
             )
             var candidate = index
             candidate.tapes.append(record)
-            // Commit candidate index BEFORE publishing in-memory state
             try commitCandidate(candidate)
+            clearJournal()
             return record
         } catch {
-            // Full rollback: remove staging OR already-moved finalDir so zero orphan remains!
             if movedToFinal {
                 try? fm.removeItem(at: finalDir)
             } else {
                 try? fm.removeItem(at: stagingDir)
             }
+            clearJournal()
             throw error
         }
     }
@@ -291,7 +366,7 @@ final class LibraryStore {
         try commitCandidate(candidate)
     }
 
-    /// B01: Strictly validates path and removes sandbox copy FIRST, then commits index atomically.
+    /// P0-03 Crash-Safe Delete: writes journal -> moves to `Quarantine/` (NOT `Staging/`) -> commits index -> deletes quarantine.
     func deleteTape(id: String) throws {
         var candidate = index
         guard let idx = candidate.tapes.firstIndex(where: { $0.id == id }) else { throw StoreError.notFound }
@@ -303,9 +378,11 @@ final class LibraryStore {
             throw StoreError.unsafeDeletePath
         }
 
-        // Move target dir to temporary quarantine first so we can restore if index write fails
-        let quarantine = stagingRootURL.appendingPathComponent("del-\(id)", isDirectory: true)
+        let qName = "del-\(id)"
+        let quarantine = quarantineRootURL.appendingPathComponent(qName, isDirectory: true)
         var quarantined = false
+        try writeJournal(StoreJournal(operation: .deleting, tapeID: id, stagingDirName: qName))
+
         if fm.fileExists(atPath: targetDir.path) {
             try? fm.removeItem(at: quarantine)
             try fm.moveItem(at: targetDir, to: quarantine)
@@ -322,13 +399,23 @@ final class LibraryStore {
             if quarantined {
                 try? fm.removeItem(at: quarantine)
             }
+            clearJournal()
         } catch {
-            // Rollback directory if index write failed
             if quarantined {
                 try? fm.moveItem(at: quarantine, to: targetDir)
             }
+            clearJournal()
             throw error
         }
+    }
+
+    private func writeJournal(_ entry: StoreJournal) throws {
+        let data = try encoder.encode(entry)
+        try data.write(to: journalURL, options: .atomic)
+    }
+
+    private func clearJournal() {
+        try? fm.removeItem(at: journalURL)
     }
 
     private func commitCandidate(_ candidate: LibraryIndex) throws {
