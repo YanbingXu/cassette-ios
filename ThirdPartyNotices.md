@@ -9,10 +9,10 @@ Third-party code, shader snippets, and algorithm references retain their respect
 
 ### Khronos PBR Neutral Tone Mapping
 - **Used in**: `Materials/MaterialStudy.metal` (`pbrNeutralToneMapping`)
-- **Upstream**: https://github.com/KhronosGroup/ToneMapping (`PBR_Neutral/pbrNeutral.glsl`)
-- **License**: Apache License 2.0
-- **Modification**: Ported from GLSL to Metal Shading Language (`float3`, `static`).
-- **Notice**: Copyright (c) The Khronos Group Inc. Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+- **Upstream**: https://github.com/KhronosGroup/ToneMapping (`PBR_Neutral/pbrNeutral.glsl`, `main` specification release)
+- **License**: Apache License 2.0 (see full Apache 2.0 terms at https://www.apache.org/licenses/LICENSE-2.0)
+- **Modification**: Ported from GLSL to Metal Shading Language (`float3`, `static`), preserving original compression constants and math.
+- **Notice**: Copyright (c) The Khronos Group Inc. Licensed under the Apache License, Version 2.0; distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
 
 ---
 

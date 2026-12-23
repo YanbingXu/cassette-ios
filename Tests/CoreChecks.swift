@@ -213,7 +213,7 @@ struct CoreChecks {
             """
             try Data(legacyJSON.utf8).write(to: store.indexURL)
             let migrated = try LibraryStore(rootURL: root)
-            expect(migrated.index.version == 2 && migrated.index.tapes.first?.sourceType == .local, "B01 v0.4 index migrated cleanly to v2")
+            expect(migrated.index.version == 3 && migrated.index.tapes.first?.sourceType == .local, "B01 v0.4 index migrated cleanly to v3")
             print("PASS B01 transactional store: import rollback, delete rollback, corrupted backup, v0.4 migration")
         } catch {
             FileHandle.standardError.write(Data("FAIL B01: \(error)\n".utf8))
@@ -312,29 +312,81 @@ struct CoreChecks {
         for i in 0..<count {
             dry[i] = Float(0.5 * sin(2.0 * .pi * 440.0 * Double(i) / 48_000.0))
         }
-        // 1. Exact bypass when both DSP and static noise are off
-        var bypassBuf = dry
-        bypassBuf.withUnsafeMutableBufferPointer { ptr in
-            dsp.process(samples: ptr.baseAddress!, frameCount: count, sampleRate: 48_000)
+        // 1. Exact bypass when both DSP and static noise are off (stereo)
+        var bypassL = dry
+        var bypassR = dry
+        bypassL.withUnsafeMutableBufferPointer { ptrL in
+            bypassR.withUnsafeMutableBufferPointer { ptrR in
+                dsp.processStereo(left: ptrL.baseAddress!, right: ptrR.baseAddress!, frameCount: count, sampleRate: 48_000)
+            }
         }
-        expect(bypassBuf == dry, "DSP off is bit-identical bypass")
+        expect(bypassL == dry && bypassR == dry, "Stereo DSP off is bit-identical bypass")
 
-        // 2. Active DSP + Static Noise: bounded peak, zero NaN, audible harmonic/hiss delta
+        // 2. Active DSP + Static Noise: bounded peak, zero NaN, audible harmonic/hiss delta & stereo decorrelated hiss
         dsp.parameters.dspEnabled = true
         dsp.parameters.staticNoiseEnabled = true
-        var wetBuf = dry
-        wetBuf.withUnsafeMutableBufferPointer { ptr in
-            dsp.process(samples: ptr.baseAddress!, frameCount: count, sampleRate: 48_000)
+        var wetL = dry
+        var wetR = dry
+        wetL.withUnsafeMutableBufferPointer { ptrL in
+            wetR.withUnsafeMutableBufferPointer { ptrR in
+                dsp.processStereo(left: ptrL.baseAddress!, right: ptrR.baseAddress!, frameCount: count, sampleRate: 48_000)
+            }
         }
         var maxPeak: Float = 0
         var diffSum: Double = 0
+        var lrDiffSum: Double = 0
         for i in 0..<count {
-            expect(wetBuf[i].isFinite, "DSP output finite")
-            maxPeak = max(maxPeak, abs(wetBuf[i]))
-            diffSum += abs(Double(wetBuf[i] - dry[i]))
+            expect(wetL[i].isFinite && wetR[i].isFinite, "Stereo DSP output finite")
+            maxPeak = max(maxPeak, max(abs(wetL[i]), abs(wetR[i])))
+            diffSum += abs(Double(wetL[i] - dry[i]))
+            lrDiffSum += abs(Double(wetL[i] - wetR[i]))
         }
-        expect(maxPeak <= 0.9801 && diffSum / Double(count) > 0.01, "DSP produces bounded, measurable analog coloration")
-        print(String(format: "PASS P11 TapeDSP: exact bypass, wet peak=%.4f, meanDiff=%.4f, zero NaN", maxPeak, diffSum / Double(count)))
+        expect(maxPeak <= 0.9801 && diffSum / Double(count) > 0.01 && lrDiffSum > 0.001, "Stereo DSP produces bounded analog coloration & stereo hiss")
+
+        // 3. Rapid 100-toggle stability test (zero NaN, bounded)
+        var toggleL = dry
+        var toggleR = dry
+        for t in 0..<100 {
+            dsp.parameters.dspEnabled = (t % 2 == 0)
+            dsp.parameters.staticNoiseEnabled = (t % 3 == 0)
+            toggleL.withUnsafeMutableBufferPointer { ptrL in
+                toggleR.withUnsafeMutableBufferPointer { ptrR in
+                    dsp.processStereo(left: ptrL.baseAddress!, right: ptrR.baseAddress!, frameCount: 256, sampleRate: 48_000)
+                }
+            }
+            for i in 0..<256 {
+                expect(toggleL[i].isFinite && abs(toggleL[i]) <= 0.9801, "Rapid toggle L finite & bounded")
+                expect(toggleR[i].isFinite && abs(toggleR[i]) <= 0.9801, "Rapid toggle R finite & bounded")
+            }
+        }
+
+        // 4. R01 Crash-journal delete recovery verification (P0-03)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("cassette-journal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        do {
+            let s1 = try LibraryStore(rootURL: tmp)
+            let srcFile = tmp.appendingPathComponent("src.wav")
+            try Data("FAKE_AUDIO_BYTES".utf8).write(to: srcFile)
+            let cand = ImportCandidate(sourceURL: srcFile, displayTitle: "Track 1", duration: 10.0, failureReason: nil)
+            let tape = try s1.commitImport(title: "Crash Recovery Album", orderedCandidates: [cand], accentHex: "#2F6690")
+            let liveDir = s1.tapesRootURL.appendingPathComponent(tape.id, isDirectory: true)
+            let qDir = tmp.appendingPathComponent("Quarantine/del-\(tape.id)", isDirectory: true)
+            // Simulate a crash mid-delete: liveDir moved to Quarantine, journal written, index NOT updated yet!
+            try FileManager.default.moveItem(at: liveDir, to: qDir)
+            let journalData = try JSONEncoder().encode(["operation": "deleting", "tapeID": tape.id, "stagingDirName": "del-\(tape.id)"])
+            try journalData.write(to: tmp.appendingPathComponent("journal.json"))
+            // Re-open store -> journal replay must restore liveDir cleanly!
+            let s2 = try LibraryStore(rootURL: tmp)
+            expect(FileManager.default.fileExists(atPath: liveDir.path), "Delete crash journal restored live tape directory")
+            expect(s2.index.tapes.contains(where: { $0.id == tape.id }), "Index still contains restored tape")
+            // Also verify ArtworkGenerator produces valid 512x512 CGImages
+            let art = ArtworkGenerator.builtInCover(style: "night-train", title: "Midnight Express", artist: "TAPE LAB", accentHex: "#2F6690")
+            expect(art != nil && art?.width == 512 && art?.height == 512, "ArtworkGenerator creates 512x512 cover")
+        } catch {
+            fatalError("R01 Journal/Artwork check failed: \(error)")
+        }
+
+        print(String(format: "PASS P11/R01 Stereo TapeDSP (100 toggles), Delete-Journal Crash Recovery & ArtworkGenerator: peak=%.4f, meanDiff=%.4f", maxPeak, diffSum / Double(count)))
     }
 
     static func referenceAngles(to time: Double, duration: Double) -> (Double, Double) {

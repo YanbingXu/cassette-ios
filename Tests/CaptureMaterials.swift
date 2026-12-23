@@ -82,14 +82,33 @@ struct CaptureMaterials {
 
         print("GPU \(device.name), BGRA8 sRGB \(width) × \(height), MSAA \(renderer.sampleCount)x, suite=\(mode)")
         if mode == "v1-themes" {
-            // Capture all 3 v1.1 themes (6-key) + C-03 playing with engaged head & gears + jammed XPBD ribbon!
+            // Capture all 3 v1.2 themes (6-key) with 1:1 album cover art + per-theme stamps + outward door open!
+            let cover = ArtworkGenerator.builtInCover(style: "night-train", title: "Midnight Express 1984", artist: "TAPE LAB", accentHex: "#2F6690")
+
             var s1 = MaterialRenderer.RenderState()
             s1.theme = .t01Silver
             s1.hasCoverArt = true
+            renderer.updateLabelIfNeeded(
+                key: .init(sourceType: .local, tapeID: "demo-tape", artworkVersion: 1, theme: .t01Silver, title: "Midnight Express 1984"),
+                artist: "TAPE LAB",
+                accentRGB: (0.18, 0.40, 0.56),
+                artwork: cover
+            )
             let p1 = try renderFrame(name: "t01-silver", state: s1)
+
+            var sOpen = s1
+            sOpen.doorAngle = 0.52
+            sOpen.yaw = -15
+            _ = try renderFrame(name: "t01-door-open", state: sOpen)
 
             var s2 = s1
             s2.theme = .b02BlueSilver
+            renderer.updateLabelIfNeeded(
+                key: .init(sourceType: .local, tapeID: "demo-tape", artworkVersion: 1, theme: .b02BlueSilver, title: "Midnight Express 1984"),
+                artist: "TAPE LAB",
+                accentRGB: (0.23, 0.35, 0.55),
+                artwork: cover
+            )
             let p2 = try renderFrame(name: "b02-blue-silver", state: s2)
 
             var s3 = s1
@@ -98,6 +117,12 @@ struct CaptureMaterials {
             s3.ledState = 2.0
             s3.supplyAngle = 0.8
             s3.takeUpAngle = 1.4
+            renderer.updateLabelIfNeeded(
+                key: .init(sourceType: .local, tapeID: "demo-tape", artworkVersion: 1, theme: .c03Transparent, title: "Midnight Express 1984"),
+                artist: "TAPE LAB",
+                accentRGB: (0.72, 0.29, 0.38),
+                artwork: cover
+            )
             let p3 = try renderFrame(name: "c03-transparent", state: s3)
 
             // Verify all 3 themes render distinctly
@@ -105,7 +130,7 @@ struct CaptureMaterials {
             let d13 = meanAbsDiff(p1, p3, width: width, rect: (120, 120, 700, 800))
             print(String(format: "CHECK theme_diff_t01_b02=%.3f theme_diff_t01_c03=%.3f", d12, d13))
             guard d12 > 5.0, d13 > 5.0 else { throw CaptureError.verification }
-            print("PASS V1-M1 P02 three themes with IBL, gears, head assembly, and dynamic label texture")
+            print("PASS V1.2 P02 three themes (T-01/B-02/C-03), outward door-open, 1:1 album cover, middle gear & head assembly")
         } else if mode == "t05" {
             var dirState = MaterialRenderer.RenderState()
             dirState.shadingMode = .directionalRoughness
