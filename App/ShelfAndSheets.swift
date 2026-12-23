@@ -123,9 +123,12 @@ private struct AlbumCassetteCard: View {
                                     .background(Color.orange, in: Capsule())
                                     .foregroundStyle(.black)
                             }
-                            if tape.sourceType != .local {
-                                Image(systemName: "music.note")
-                                    .font(.caption2)
+                            if tape.sourceType == .mockAppleMusic {
+                                Text("MOCK")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 2)
+                                    .background(Color.pink.opacity(0.28), in: Capsule())
                                     .foregroundStyle(.pink)
                             }
                         }

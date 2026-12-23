@@ -158,8 +158,8 @@ struct MaterialScene {
         reel(x: Self.leftReelCenter.x, y: Self.leftReelCenter.y, defaultRadius: 7.05, packPart: .supplyTapePack, hubPart: .supplyHub)
         reel(x: Self.rightReelCenter.x, y: Self.rightReelCenter.y, defaultRadius: 5.6, packPart: .takeUpTapePack, hubPart: .takeUpHub)
 
-        // 5. Control key recess well & keys
-        plate(.plastic, part: .chassis, x: 0, y: -31.3, z: 4.8, width: 91, height: 23, depth: 2.2, radius: 5, bevel: 0.88)
+        // 5. Control key recess well (front face at z=5.20mm: visible framing bezel on aluminum plate, safely behind pressed keys at z>=6.7mm) & keys
+        plate(.plastic, part: .chassis, x: 0, y: -31.3, z: 4.65, width: 91, height: 23, depth: 1.1, radius: 5, bevel: 0.45)
 
         switch layout {
         case .threeKey:

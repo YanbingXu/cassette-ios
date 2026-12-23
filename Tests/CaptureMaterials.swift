@@ -88,6 +88,7 @@ struct CaptureMaterials {
             var s1 = MaterialRenderer.RenderState()
             s1.theme = .t01Silver
             s1.hasCoverArt = true
+            s1.keyTravels = [0, 1.0, 1.0, 0, 0, 0] // Verify PLAY + PAUSE latched keys NEVER clip into recess well!
             renderer.updateLabelIfNeeded(
                 key: .init(sourceType: .local, tapeID: "demo-tape", artworkVersion: 1, theme: .t01Silver, title: "Midnight Express 1984"),
                 artist: "TAPE LAB",

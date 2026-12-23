@@ -48,7 +48,8 @@ final class PlayerController: ObservableObject {
         didSet { applyFoldAngle(foldAngleDegrees) }
     }
     @Published private(set) var foldablePosture: FoldablePosture = .closed
-    @Published var includeMockAppleMusic: Bool = true {
+    // Default OFF so the shelf only displays 100% real audible albums unless user opts into silent Mock testing
+    @Published var includeMockAppleMusic: Bool = false {
         didSet { rebuildTapeList() }
     }
     @Published var dynamicReflectionEnabled: Bool = true {
@@ -690,7 +691,14 @@ final class PlayerController: ObservableObject {
 
     func nextTrack() { apply(deck.nextTrack()) }
     func previousTrack() { apply(deck.previousTrack()) }
-    func selectTrack(_ index: Int) { apply(deck.selectTrack(index)) }
+    func selectTrack(_ index: Int) {
+        let wasIdle = (phase == .ready || phase == .paused)
+        apply(deck.selectTrack(index))
+        // Tapping a track from Track List should start playing immediately!
+        if wasIdle && (phase == .ready || phase == .paused) {
+            pressPlay()
+        }
+    }
 
     // MARK: - Per-Frame Update
 

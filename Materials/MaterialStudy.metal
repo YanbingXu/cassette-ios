@@ -157,15 +157,15 @@ vertex PanelVarying materialStudyVertex(
         nrm = rotateX(nrm, -u.params.y);
     }
 
-    // Mechanical key depression
+    // Mechanical key depression (bounded travel so keycap always stays cleanly in front of recess well at z=4.8mm!)
     if (part >= 7 && part <= 12) {
-        float t = keyTravelForPart(part, u);
+        float t = clamp(keyTravelForPart(part, u), 0.0, 1.0);
         if (t > 0.0001) {
             float3 pivot = float3(pos.x, -21.6, 6.5);
             float3 rel = pos - pivot;
-            rel = rotateX(rel, 0.06 * t);
-            pos = pivot + rel + float3(0.0, 0.0, -2.1 * t);
-            nrm = rotateX(nrm, 0.06 * t);
+            rel = rotateX(rel, 0.020 * t);
+            pos = pivot + rel + float3(0.0, 0.0, -1.25 * t);
+            nrm = rotateX(nrm, 0.020 * t);
         }
     }
 
@@ -426,6 +426,10 @@ fragment float4 materialStudyFragment(
     }
 
     bool keyTop = (input.part >= 7 && input.part <= 12) && input.localPos.z > 8.0;
+    if (input.part >= 7 && input.part <= 12) {
+        float t = clamp(keyTravelForPart(input.part, u), 0.0, 1.0);
+        color *= (1.0 - 0.16 * t);
+    }
     bool tapeLabel = (input.part == 2 && input.surface == 2 && position.y > 20.0 && position.y < 29.0);
     if (input.surface == 0 || keyTop || tapeLabel) {
         float2 uv = float2((position.x + 54.0) / 108.0, 1.0 - (position.y + 58.5) / 117.0);
