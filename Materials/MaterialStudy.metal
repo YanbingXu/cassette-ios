@@ -133,6 +133,11 @@ vertex PanelVarying materialStudyVertex(
         float3 rot = rotateZ(float3(pos.xy - center, pos.z), -u.reelState.w * 0.75);
         pos = float3(center + rot.xy, rot.z);
         nrm = rotateZ(nrm, -u.reelState.w * 0.75);
+    } else if (part == 18) {
+        float2 center = float2(0.0, -11.5);
+        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.reelState.z * 1.15);
+        pos = float3(center + rot.xy, rot.z);
+        nrm = rotateZ(nrm, u.reelState.z * 1.15);
     }
 
     // Magnetic head + pinch roller slide up toward tape strip when engaged
@@ -145,11 +150,11 @@ vertex PanelVarying materialStudyVertex(
         pos.y += u.params.z;
     }
 
-    // Door hinge rotation around (0, 42, 4.4)
+    // Door hinge rotation around (0, 42, 4.4): negative X-rotation swings bottom OUTWARD (+Z) toward viewer!
     if (part == 1 && abs(u.params.y) > 0.0001) {
         float3 hinge = float3(0.0, 42.0, 4.4);
-        pos = hinge + rotateX(pos - hinge, u.params.y);
-        nrm = rotateX(nrm, u.params.y);
+        pos = hinge + rotateX(pos - hinge, -u.params.y);
+        nrm = rotateX(nrm, -u.params.y);
     }
 
     // Mechanical key depression
@@ -330,12 +335,12 @@ fragment float4 materialStudyFragment(
         break;
     }
     case 2: {
-        // Play key / cassette label strip (supports dynamic album cover texture on cassette label!)
-        bool isCassetteLabel = (input.part == 2 && position.y > 20.0 && position.y < 29.0);
+        // Play key / cassette label strip (59x10.6mm at y=24.4 -> exact 1:1 album cover art!)
+        bool isCassetteLabel = (input.part == 2 && position.y > 19.0 && position.y < 29.8);
         if (isCassetteLabel && u.extra.z > 0.5) {
-            float2 luv = float2((position.x + 29.5) / 59.0, 1.0 - (position.y - 20.3) / 8.4);
+            float2 luv = float2((position.x + 29.5) / 59.0, 1.0 - (position.y - 19.1) / 10.6);
             float3 texCol = labelTex.sample(lutSampler, luv).rgb;
-            color = texCol * (0.45 + 0.55 * light) + sampleStudioIBL(rEnv, 0.35, envSpec, envDiff) * 0.04;
+            color = texCol * (0.48 + 0.52 * light) + sampleStudioIBL(rEnv, 0.35, envSpec, envDiff) * 0.04;
             color = pbrNeutralToneMapping(color * exposure);
             return float4(color, 1.0);
         }
@@ -386,12 +391,12 @@ fragment float4 materialStudyFragment(
         break;
     }
     case 10: {
-        // Internal dark slate PCB with subtle copper traces (exposed in C-03 Transparent Edition)
-        float traceX = smoothstep(0.92, 0.98, abs(sin(position.x * 0.95)));
-        float traceY = smoothstep(0.94, 0.99, abs(sin(position.y * 0.80)));
-        float trace = max(traceX, traceY) * 0.45;
-        float3 pcbBase = mix(float3(0.018, 0.045, 0.038), float3(0.45, 0.28, 0.10), trace);
-        color = pcbBase * light + sampleStudioIBL(rEnv, 0.38, envSpec, envDiff) * (0.04 + trace * 0.12);
+        // Internal dark matte studio PCB with subtle copper bus traces (exposed in C-03 Transparent Edition)
+        float busX = smoothstep(0.96, 0.995, abs(sin(position.x * 0.55))) * step(-38.0, position.y) * step(position.y, -4.0);
+        float busY = smoothstep(0.965, 0.995, abs(sin(position.y * 0.50))) * step(-36.0, position.x) * step(position.x, 36.0);
+        float trace = max(busX, busY) * 0.32;
+        float3 pcbBase = mix(float3(0.015, 0.032, 0.028), float3(0.38, 0.26, 0.12), trace);
+        color = pcbBase * light + sampleStudioIBL(rEnv, 0.38, envSpec, envDiff) * (0.03 + trace * 0.10);
         break;
     }
     case 11: {

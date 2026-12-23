@@ -161,20 +161,20 @@ final class MaterialRenderer {
         solidDepth = opaqueDepth
         glassDepth = transparentDepth
 
-        markings = try Self.makeMarkings(device, layout: layout, tapeTitle: tapeTitle)
-        labelTexture = try Self.makeLabelTexture(device, title: tapeTitle, accentRGB: (0.85, 0.34, 0.14), artwork: nil)
+        markings = try Self.makeMarkings(device, layout: layout, tapeTitle: tapeTitle, theme: .t01Silver)
+        labelTexture = try Self.makeLabelTexture(device, title: tapeTitle, artist: "TAPE LAB", accentRGB: (0.85, 0.34, 0.14), artwork: nil)
         (envSpec, envDiff) = try Self.makeStudioIBLTextures(device)
         brdfLUT = try Self.makeBRDFLUT(device)
     }
 
     /// Updates dynamic label / cover texture using full cache identity (H12).
-    func updateLabelIfNeeded(key: LabelCacheKey, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) {
+    func updateLabelIfNeeded(key: LabelCacheKey, artist: String = "", accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) {
         guard key != labelCacheKey else { return }
-        if let tex = try? Self.makeLabelTexture(device, title: key.title, accentRGB: accentRGB, artwork: artwork) {
+        if let tex = try? Self.makeLabelTexture(device, title: key.title, artist: artist, accentRGB: accentRGB, artwork: artwork) {
             labelTexture = tex
             labelCacheKey = key
         }
-        if let mk = try? Self.makeMarkings(device, layout: layout, tapeTitle: key.title) {
+        if let mk = try? Self.makeMarkings(device, layout: layout, tapeTitle: key.title, theme: key.theme) {
             markings = mk
         }
     }
@@ -213,7 +213,6 @@ final class MaterialRenderer {
         }
 
         let currentSlot = slotIndex
-        slotIndex = (slotIndex + 1) % Self.maxFramesInFlight
 
         let aspect = Float(size.width) / Float(max(size.height, 1))
         let halfHeight = max(68, 61 / aspect)
@@ -288,7 +287,8 @@ final class MaterialRenderer {
 
         encoder.endEncoding()
 
-        // Only attach completion handler & mark handed off once encoding succeeded!
+        // Only advance ring slot, attach completion handler & mark handed off once encoding succeeded (P1-03)!
+        slotIndex = (currentSlot + 1) % Self.maxFramesInFlight
         commandBuffer.addCompletedHandler { _ in
             semaphore.signal()
         }
@@ -408,10 +408,11 @@ final class MaterialRenderer {
         return tex
     }
 
-    // MARK: - Dynamic Cover & Cassette Label Texture (P03)
+    // MARK: - Dynamic Cover & Cassette Label Texture (P03 / R05 1:1 Aspect)
 
-    private static func makeLabelTexture(_ device: MTLDevice, title: String, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) throws -> MTLTexture {
-        let w = 512, h = 128
+    private static func makeLabelTexture(_ device: MTLDevice, title: String, artist: String, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) throws -> MTLTexture {
+        // Exact 5.565:1 aspect matching 59 x 10.6 mm cassette label so square album art has ZERO horizontal distortion!
+        let w = 640, h = 115
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: w, height: h, mipmapped: false)
         desc.usage = .shaderRead
         guard let tex = device.makeTexture(descriptor: desc),
@@ -420,26 +421,41 @@ final class MaterialRenderer {
                                   space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             throw RenderError.resources
         }
-        // Cream vintage paper top + accent stripe bottom
-        ctx.setFillColor(red: 0.94, green: 0.91, blue: 0.84, alpha: 1)
+        // Vintage warm cream paper + crisp accent stripe along bottom edge
+        ctx.setFillColor(red: 0.95, green: 0.92, blue: 0.85, alpha: 1)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         ctx.setFillColor(red: accentRGB.0, green: accentRGB.1, blue: accentRGB.2, alpha: 1)
-        ctx.fill(CGRect(x: 0, y: 0, width: w, height: 34))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: 22))
+        // Subtle ruled cassette label lines
+        ctx.setFillColor(red: 0.14, green: 0.16, blue: 0.19, alpha: 0.12)
+        ctx.fill(CGRect(x: 120.0, y: 46.0, width: Double(w - 140), height: 1.5))
 
-        var textX: CGFloat = 24
+        var textX: CGFloat = 20
         if let artwork {
-            ctx.draw(artwork, in: CGRect(x: 16, y: 16, width: 96, height: 96))
-            textX = 128
+            // True 1:1 square album cover thumbnail on the left of the cassette label!
+            let coverRect = CGRect(x: 10, y: 10, width: 95, height: 95)
+            ctx.setFillColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1)
+            ctx.fill(coverRect.insetBy(dx: -2, dy: -2))
+            ctx.draw(artwork, in: coverRect)
+            textX = 122
         }
 
-        let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 30, nil)
-        let attr = NSAttributedString(string: String(title.prefix(26)), attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1)
+        let titleFont = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 26, nil)
+        let titleAttr = NSAttributedString(string: String(title.prefix(24)), attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): titleFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 1)
         ])
-        let line = CTLineCreateWithAttributedString(attr)
-        ctx.textPosition = CGPoint(x: textX, y: 56)
-        CTLineDraw(line, ctx)
+        ctx.textPosition = CGPoint(x: textX, y: 58)
+        CTLineDraw(CTLineCreateWithAttributedString(titleAttr), ctx)
+
+        let sub = artist.isEmpty ? "SIDE A · CrO2 60" : "\(artist.prefix(20)) · SIDE A"
+        let subFont = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 15, nil)
+        let subAttr = NSAttributedString(string: sub, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): subFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0.34, green: 0.36, blue: 0.40, alpha: 1)
+        ])
+        ctx.textPosition = CGPoint(x: textX, y: 30)
+        CTLineDraw(CTLineCreateWithAttributedString(subAttr), ctx)
 
         guard let bytes = ctx.data else { throw RenderError.resources }
         tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: w * 4)
@@ -448,7 +464,7 @@ final class MaterialRenderer {
 
     // MARK: - Panel Markings
 
-    private static func makeMarkings(_ device: MTLDevice, layout: MaterialScene.KeyLayout, tapeTitle: String) throws -> MTLTexture {
+    private static func makeMarkings(_ device: MTLDevice, layout: MaterialScene.KeyLayout, tapeTitle: String, theme: ChassisTheme = .t01Silver) throws -> MTLTexture {
         let dimension = 1024
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: dimension, height: dimension, mipmapped: false)
         guard let texture = device.makeTexture(descriptor: descriptor),
@@ -475,8 +491,8 @@ final class MaterialRenderer {
             CTLineDraw(line, context)
         }
 
-        text("T-01", x: -41, y: 48.7, size: 3.6)
-        text("PORTABLE STEREO", x: 10, y: 49.25, size: 1.85)
+        text(theme.modelCode, x: -41, y: 48.7, size: 3.6)
+        text(theme.editionSubtitle, x: 6, y: 49.25, size: 1.80)
         text(String(tapeTitle.prefix(24)), x: -26, y: 23.6, size: 1.9)
 
         context.setFillColor(gray: 1, alpha: 1)

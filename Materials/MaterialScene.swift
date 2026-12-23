@@ -13,6 +13,22 @@ enum ChassisTheme: UInt32, CaseIterable, Codable, Equatable, Sendable {
         case .c03Transparent: return "theme.c03"
         }
     }
+
+    var modelCode: String {
+        switch self {
+        case .t01Silver: return "T-01"
+        case .b02BlueSilver: return "B-02"
+        case .c03Transparent: return "C-03"
+        }
+    }
+
+    var editionSubtitle: String {
+        switch self {
+        case .t01Silver: return "PORTABLE STEREO"
+        case .b02BlueSilver: return "RETRO BLUE EDITION"
+        case .c03Transparent: return "CLEAR EDITION"
+        }
+    }
 }
 
 struct MaterialScene {
@@ -23,6 +39,7 @@ struct MaterialScene {
     static let rightReelCenter = SIMD3<Float>(15, 13, 6.45)
     static let leftGearCenter = SIMD3<Float>(-24, -10.5, 2.2)
     static let rightGearCenter = SIMD3<Float>(24, -10.5, 2.2)
+    static let middleGearCenter = SIMD3<Float>(0, -11.5, 2.1)
 
     enum Surface: UInt32 {
         case aluminum = 0
@@ -59,6 +76,7 @@ struct MaterialScene {
         case rightGear = 15
         case headAssembly = 16
         case frontShell = 17
+        case middleGear = 18
     }
 
     enum KeyLayout {
@@ -88,7 +106,7 @@ struct MaterialScene {
         // Internal mechanical drive gears (rotate with reels, clearly visible in C-03 Transparent Edition)
         gear(x: Self.leftGearCenter.x, y: Self.leftGearCenter.y, z: Self.leftGearCenter.z, radius: 9.2, teeth: 12, part: .leftGear)
         gear(x: Self.rightGearCenter.x, y: Self.rightGearCenter.y, z: Self.rightGearCenter.z, radius: 9.2, teeth: 12, part: .rightGear)
-        gear(x: 0, y: -11.5, z: 2.1, radius: 6.4, teeth: 10, part: .rightGear)
+        gear(x: Self.middleGearCenter.x, y: Self.middleGearCenter.y, z: Self.middleGearCenter.z, radius: 6.4, teeth: 10, part: .middleGear)
 
         // 2. Front metal plate (opaque in T-01 / B-02; swapped with translucent polycarbonate shell in C-03)
         let frontPlateMesh = Self.roundedPlate(
@@ -130,10 +148,10 @@ struct MaterialScene {
         plate(.plastic, part: .chassis, x: -37.5, y: -13.5, z: 5.05, width: 5.2, height: 5.2, depth: 0.8, radius: 2.6, bevel: 0.3)
         plate(.led, part: .statusLED, x: -37.5, y: -13.5, z: 5.35, width: 3.4, height: 3.4, depth: 0.5, radius: 1.7, bevel: 0.2)
 
-        // 4. Cassette shell, label region, tape strip & dynamic reels
-        plate(.tape, part: .cassetteBody, x: 0, y: 15, z: 5.8, width: 63, height: 30, depth: 0.8, radius: 3, bevel: 0.3)
-        plate(.orange, part: .cassetteBody, x: 0, y: 24.5, z: 6.08, width: 59, height: 8.4, depth: 0.58, radius: 1.0, bevel: 0.20)
-        plate(.engraving, part: .cassetteBody, x: 0, y: 12.6, z: 6.12, width: 52, height: 15.2, depth: 0.5, radius: 4.5, bevel: 0.24)
+        // 4. Cassette shell, 59x10.6mm label strip (exact 5.566:1 ratio for 1:1 album cover + title), tape strip & dynamic reels
+        plate(.tape, part: .cassetteBody, x: 0, y: 15.2, z: 5.8, width: 63, height: 31.6, depth: 0.8, radius: 3, bevel: 0.3)
+        plate(.orange, part: .cassetteBody, x: 0, y: 24.4, z: 6.08, width: 59, height: 10.6, depth: 0.58, radius: 1.0, bevel: 0.20)
+        plate(.engraving, part: .cassetteBody, x: 0, y: 11.8, z: 6.12, width: 52, height: 13.6, depth: 0.5, radius: 4.2, bevel: 0.24)
         // Exposed tape strip running along bottom edge of cassette
         plate(.tape, part: .cassetteBody, x: 0, y: 1.1, z: 6.15, width: 44, height: 1.8, depth: 0.35, radius: 0.4, bevel: 0.08)
 
