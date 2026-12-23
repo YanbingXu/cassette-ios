@@ -18,6 +18,7 @@ final class PlayerController: ObservableObject {
     @Published private(set) var currentTrackIndex: Int = 0
     @Published private(set) var displayPosition: Double = 0
     @Published private(set) var totalDuration: Double = 0
+    @Published private(set) var hasUnknownDuration: Bool = false
     @Published private(set) var isPreviewing: Bool = false
     @Published private(set) var isJammed: Bool = false
     @Published private(set) var slackLengthMM: Float = 0
@@ -29,7 +30,10 @@ final class PlayerController: ObservableObject {
     private(set) var labelCacheKey: MaterialRenderer.LabelCacheKey?
     @Published private(set) var renderTick: UInt64 = 0
 
-    // v1.1 Theme, Language, Foldable & Realism settings
+    // Cached extracted covers for user-imported local albums so the shelf shows real album art!
+    @Published private(set) var importedCovers: [String: CGImage] = [:]
+
+    // v1.2 Theme, Language, Foldable & Realism settings
     @Published var theme: ChassisTheme = .t01Silver {
         didSet {
             renderState.theme = theme
@@ -39,6 +43,7 @@ final class PlayerController: ObservableObject {
     }
     @Published var language: AppLanguage = .zhHans
     @Published var foldableSimulatorEnabled: Bool = false
+    @Published var autoPlayOnClose: Bool = true
     @Published var foldAngleDegrees: Double = 0 {
         didSet { applyFoldAngle(foldAngleDegrees) }
     }
@@ -53,10 +58,18 @@ final class PlayerController: ObservableObject {
         didSet { feedback.sfxEnabled = mechanicalSFXEnabled }
     }
     @Published var staticNoiseEnabled: Bool = false {
-        didSet { localProvider.dsp.parameters.staticNoiseEnabled = staticNoiseEnabled }
+        didSet {
+            var p = localProvider.dspParameters
+            p.staticNoiseEnabled = staticNoiseEnabled
+            localProvider.dspParameters = p
+        }
     }
     @Published var tapeDSPEnabled: Bool = false {
-        didSet { localProvider.dsp.parameters.dspEnabled = tapeDSPEnabled }
+        didSet {
+            var p = localProvider.dspParameters
+            p.dspEnabled = tapeDSPEnabled
+            localProvider.dspParameters = p
+        }
     }
     @Published var hapticsEnabled: Bool = true {
         didSet { feedback.hapticsEnabled = hapticsEnabled }
@@ -70,8 +83,9 @@ final class PlayerController: ObservableObject {
     @Published var skipLongAnimations: Bool = false
 
     let motion = MotionController()
-    let feedback = MechanicalFeedback()
     private let localAudioEngine = TapeAudioEngine()
+    // H10: Mechanical SFX shares the single TapeAudioEngine mixer (bypassing TapeDSP)
+    lazy var feedback = MechanicalFeedback(sharedAudioEngine: localAudioEngine)
     private lazy var localProvider = LocalAudioProvider(engine: localAudioEngine)
     let mockMusicKitProvider = MockMusicKitProvider()
     private let musicKitProvider = MusicKitProvider()
@@ -92,11 +106,33 @@ final class PlayerController: ObservableObject {
     private var lastFrameTimestamp: CFTimeInterval = CACurrentMediaTime()
     private var isBackground = false
     private var headEngageCurrent: Float = 0
+    private var manualWindAngle: Float = 0
     private var checkpointTask: Task<Void, Never>?
     private var coverTask: Task<Void, Never>?
     private var ratchetAccumulator: Float = 0
 
     func tr(_ key: String) -> String { L10n.t(key, lang: language) }
+
+    /// Returns the best available 1:1 album cover CGImage for any tape (built-in art, extracted ID3/MP4 art, or stylized fallback).
+    func coverImage(for tape: TapeRecord) -> CGImage? {
+        if let extracted = importedCovers[tape.id] {
+            return extracted
+        }
+        if let style = tape.builtInCoverStyle {
+            return ArtworkGenerator.builtInCover(
+                style: style,
+                title: tape.title,
+                artist: tape.artist.isEmpty ? "TAPE LAB" : tape.artist,
+                accentHex: tape.accentHex
+            )
+        }
+        return ArtworkGenerator.fallbackCover(
+            tapeID: tape.id,
+            title: tape.title,
+            artist: tape.artist.isEmpty ? "LOCAL TAPE" : tape.artist,
+            accentHex: tape.accentHex
+        )
+    }
 
     var needsContinuousRendering: Bool {
         guard !isBackground else { return false }
@@ -172,6 +208,10 @@ final class PlayerController: ObservableObject {
         localAudioEngine.onInterruptionOrRouteDisconnect = { [weak self] in
             guard let self else { return }
             self.foldable.revokeClosePlayIntent()
+            // P1-09: Read freshest live position BEFORE pausing/saving on interruption!
+            if self.phase == .playing, let pos = self.activeProvider.readPosition() {
+                self.deck.updatePosition(pos.ticket, track: pos.track, offset: pos.offset, hostTime: pos.hostTime)
+            }
             let effects = self.deck.handleInterruptionOrRouteDisconnect()
             self.apply(effects)
         }
@@ -206,18 +246,36 @@ final class PlayerController: ObservableObject {
                 ?? FileManager.default.temporaryDirectory
             let root = docs.appendingPathComponent("CassetteLibrary", isDirectory: true)
             let store = try LibraryStore(rootURL: root)
-            let demoDir = store.tapesRootURL.appendingPathComponent(LibraryStore.demoTapeID, isDirectory: true)
-            let demoTracks = try TapeAudioEngine.ensureBuiltInDemoTracks(in: demoDir)
-            try store.ensureBuiltInDemoTape(tracks: demoTracks)
+            let seeds = try TapeAudioEngine.ensureBuiltInAlbums(in: store.tapesRootURL)
+            try store.ensureBuiltInTapes(seeds)
             self.store = store
             rebuildTapeList()
+            preloadImportedCovers()
 
             if let lastID = store.index.activeTapeID,
                let savedTape = tapes.first(where: { $0.id == lastID }) {
                 selectTape(savedTape, silentRestore: true)
+            } else if let firstTape = tapes.first {
+                selectTape(firstTape, silentRestore: true)
             }
         } catch {
             errorBanner = "初始化磁带库失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func preloadImportedCovers() {
+        guard let store else { return }
+        let userTapes = store.index.tapes.filter { !$0.isBuiltInDemo && $0.builtInCoverStyle == nil }
+        for tape in userTapes {
+            guard let firstTrack = tape.tracks.first else { continue }
+            let url = store.trackURL(tapeID: tape.id, track: firstTrack)
+            Task.detached(priority: .utility) { [weak self] in
+                if let img = await Self.extractEmbeddedArtwork(from: url) {
+                    await MainActor.run { [weak self] in
+                        self?.importedCovers[tape.id] = img
+                    }
+                }
+            }
         }
     }
 
@@ -236,7 +294,6 @@ final class PlayerController: ObservableObject {
         feedback.isBackground = background
         if background {
             motion.stop()
-            // Pull freshest live audio clock before saving resume on background transition (H07)
             if phase == .playing, let pos = activeProvider.readPosition() {
                 deck.updatePosition(pos.ticket, track: pos.track, offset: pos.offset, hostTime: pos.hostTime)
             }
@@ -248,10 +305,11 @@ final class PlayerController: ObservableObject {
             motion.start()
             tapePhysics.resetAccumulator()
             pollAudioAndStepMechanics(forceDt: 0)
+            requestRender()
         }
     }
 
-    // MARK: - Foldable Hinge Linkage (P07 / P08 / B02 / H05)
+    // MARK: - Foldable Hinge Linkage (P07 / P08 / B02 / H05 / P1-08)
 
     func setTentMode(_ enabled: Bool) {
         let actions = foldable.setTentMode(enabled)
@@ -272,10 +330,12 @@ final class PlayerController: ObservableObject {
                 if phase == .playing {
                     pressPause()
                 }
-            case .consumeClosePlayIntent(let source, let load, _):
-                // B02: Only local/authorized sources auto-play on lid close; Apple Music stays READY
-                guard source.capabilities.supportsAutoPlayOnClose,
+            case .consumeClosePlayIntent(let source, let load, let command):
+                // B02 / P1-08: Explicit autoPlayOnClose setting + source capability + load & command verification!
+                guard autoPlayOnClose,
+                      source.capabilities.supportsAutoPlayOnClose,
                       deck.load == load,
+                      deck.ticket.command == command,
                       phase == .ready else { continue }
                 pressPlay()
             }
@@ -289,6 +349,9 @@ final class PlayerController: ObservableObject {
         foldable.revokeClosePlayIntent()
         if activeTape?.id == tape.id && phase != .empty && phase != .failed { return }
         if phase != .empty {
+            if phase == .playing, let pos = activeProvider.readPosition() {
+                deck.updatePosition(pos.ticket, track: pos.track, offset: pos.offset, hostTime: pos.hostTime)
+            }
             haltAllProviders()
             tapePhysics.reset()
             let ejectEffects = deck.eject()
@@ -300,14 +363,15 @@ final class PlayerController: ObservableObject {
         }
         let loadEffects = deck.loadTape(tape.id)
         let currentLoad = deck.load
-        let skip = silentRestore || skipLongAnimations || shouldSkipAnimations
+        // P1-08: In Tent mode the Metal view is unmounted, so complete the door-close immediately!
+        let inTentWithoutMetal = foldableSimulatorEnabled && foldablePosture == .tent
+        let skip = silentRestore || skipLongAnimations || shouldSkipAnimations || inTentWithoutMetal
         let mechEvents = mechanics.beginLoad(loadInstance: currentLoad, skipAnimations: skip)
         if !silentRestore { feedback.handle(mechEvents) }
         if let closedLoad = mechanics.takeDoorClosedLoad() {
             deck.closeDoor(load: closedLoad)
         }
 
-        // If selected while foldable is Open/Tent and source permits close-to-play, arm one-shot intent
         if foldableSimulatorEnabled && (foldablePosture == .open || foldablePosture == .tent) {
             foldable.armClosePlayIntent(source: tape.sourceType, load: currentLoad, command: deck.ticket.command)
         }
@@ -315,38 +379,56 @@ final class PlayerController: ObservableObject {
         loadCoverAsync(for: tape, loadInstance: currentLoad)
         apply(loadEffects)
         syncPublishedState()
+        requestRender()
+    }
+
+    private nonisolated static func extractEmbeddedArtwork(from url: URL) async -> CGImage? {
+        let asset = AVURLAsset(url: url)
+        let items = (try? await asset.load(.commonMetadata)) ?? []
+        for item in items where item.commonKey == .commonKeyArtwork {
+            if let data = try? await item.load(.dataValue),
+               let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                let opts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 512
+                ]
+                if let img = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) {
+                    return img
+                }
+            }
+        }
+        return nil
     }
 
     private func loadCoverAsync(for tape: TapeRecord, loadInstance: UInt64) {
         coverTask?.cancel()
-        activeCoverImage = nil
+        // Immediately show built-in / cached / fallback cover so the 3D cassette ALWAYS has rich artwork!
+        let immediate = coverImage(for: tape)
+        activeCoverImage = immediate
+        renderState.hasCoverArt = (immediate != nil)
         refreshLabelCacheKey()
+        requestRender()
+
+        // If user-imported local tape, also asynchronously extract embedded ID3/MP4 album art
         guard tape.sourceType.capabilities.supportsCoverRecomposite,
               tape.sourceType == .local,
+              tape.builtInCoverStyle == nil,
+              importedCovers[tape.id] == nil,
               let firstTrack = tape.tracks.first,
               let url = store?.trackURL(tapeID: tape.id, track: firstTrack) else { return }
 
         coverTask = Task.detached(priority: .utility) { [weak self] in
-            let asset = AVURLAsset(url: url)
-            let items = (try? await asset.load(.commonMetadata)) ?? []
-            var extracted: CGImage?
-            for item in items where item.commonKey == .commonKeyArtwork {
-                if let data = try? await item.load(.dataValue),
-                   let source = CGImageSourceCreateWithData(data as CFData, nil) {
-                    let opts: [CFString: Any] = [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 512
-                    ]
-                    extracted = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary)
-                    break
-                }
-            }
-            guard !Task.isCancelled else { return }
+            let extracted = await Self.extractEmbeddedArtwork(from: url)
+            guard !Task.isCancelled, let extracted else { return }
             await MainActor.run { [weak self] in
-                guard let self, self.deck.load == loadInstance, self.activeTape?.id == tape.id else { return }
+                guard let self else { return }
+                self.importedCovers[tape.id] = extracted
+                guard self.deck.load == loadInstance, self.activeTape?.id == tape.id else { return }
                 self.activeCoverImage = extracted
-                self.renderState.hasCoverArt = (extracted != nil)
+                self.renderState.hasCoverArt = true
                 self.refreshLabelCacheKey()
+                self.updateNowPlaying()
+                self.requestRender()
             }
         }
     }
@@ -369,7 +451,7 @@ final class PlayerController: ObservableObject {
         syncPublishedState()
     }
 
-    /// H12: Off-main-thread file probing & real decoding verification for 5 formats.
+    /// H12 / P1-05: Off-main-thread file probing & real PCM decoding verification for 5 formats.
     func inspectImportURLsAsync(_ urls: [URL]) async -> [ImportCandidate] {
         await Task.detached(priority: .userInitiated) {
             urls.map { url in
@@ -387,20 +469,33 @@ final class PlayerController: ObservableObject {
         }.value
     }
 
-    func commitImport(title: String, orderedCandidates: [ImportCandidate]) throws -> TapeRecord {
+    /// P1-05: Off-main-thread atomic import commit so large audio files never stall MainActor UI.
+    func commitImportAsync(title: String, orderedCandidates: [ImportCandidate]) async throws -> TapeRecord {
         guard let store else { throw LibraryStore.StoreError.notFound }
-        let accessedURLs = orderedCandidates.filter { $0.isValid }.map { url -> (URL, Bool) in
-            (url.sourceURL, url.sourceURL.startAccessingSecurityScopedResource())
+        let palette = ["#D95D2B", "#3B7A9E", "#C89B3C", "#5B8A5A", "#A84A67"]
+        let accent = palette[tapes.count % palette.count]
+
+        // Keep security-scoped access open on MainActor across the background copy
+        let accessedURLs = orderedCandidates.filter { $0.isValid }.map { cand -> (URL, Bool) in
+            (cand.sourceURL, cand.sourceURL.startAccessingSecurityScopedResource())
         }
         defer {
             for (u, ok) in accessedURLs where ok {
                 u.stopAccessingSecurityScopedResource()
             }
         }
-        let palette = ["#D95D2B", "#3B7A9E", "#C89B3C", "#5B8A5A", "#A84A67"]
-        let accent = palette[tapes.count % palette.count]
-        let record = try store.commitImport(title: title, orderedCandidates: orderedCandidates, accentHex: accent)
+
+        let record = try await Task.detached(priority: .userInitiated) {
+            try store.commitImport(title: title, orderedCandidates: orderedCandidates, accentHex: accent)
+        }.value
+
         rebuildTapeList()
+        if let firstTrack = record.tracks.first {
+            let url = store.trackURL(tapeID: record.id, track: firstTrack)
+            if let img = await Self.extractEmbeddedArtwork(from: url) {
+                importedCovers[record.id] = img
+            }
+        }
         return record
     }
 
@@ -411,6 +506,7 @@ final class PlayerController: ObservableObject {
             if activeTape?.id == id {
                 activeTape = tapes.first(where: { $0.id == id })
                 refreshLabelCacheKey()
+                requestRender()
             }
         } catch {
             errorBanner = "重命名失败：\(error.localizedDescription)"
@@ -419,38 +515,56 @@ final class PlayerController: ObservableObject {
 
     func deleteTape(id: String) {
         if activeTape?.id == id {
+            if phase == .playing, let pos = activeProvider.readPosition() {
+                deck.updatePosition(pos.ticket, track: pos.track, offset: pos.offset, hostTime: pos.hostTime)
+            }
             haltAllProviders()
             tapePhysics.reset()
             let effects = deck.eject()
             apply(effects)
             activeTape = nil
+            activeCoverImage = nil
+            refreshLabelCacheKey()
         }
         do {
             try store?.deleteTape(id: id)
+            importedCovers.removeValue(forKey: id)
             rebuildTapeList()
+            requestRender()
         } catch {
             errorBanner = "删除失败：\(error.localizedDescription)"
         }
     }
 
-    // MARK: - XPBD Jam & Manual/Pencil Winding (P05 / P06 / H08)
+    // MARK: - XPBD Jam & Manual/Pencil Winding (P05 / P06 / H08 / P1-04)
 
     func triggerTapeJam() {
-        guard phase != .empty && phase != .loading && phase != .jammed else { return }
+        // P1-04: Reject .empty, .loading, .failed, .jammed
+        switch phase {
+        case .ready, .starting, .playing, .paused, .seeking:
+            break
+        case .empty, .loading, .failed, .jammed:
+            return
+        }
         foldable.revokeClosePlayIntent()
         let effects = deck.triggerJam()
         apply(effects)
         tapePhysics.triggerJam(initialSlack: 44.0)
         feedback.triggerJamStall()
         syncPublishedState()
+        requestRender()
     }
 
     func windReel(deltaRadians: Float) {
         guard phase == .jammed else { return }
-        ratchetAccumulator += abs(deltaRadians)
-        if ratchetAccumulator >= 0.45 {
-            ratchetAccumulator = 0
-            feedback.triggerWindRatchet()
+        // P1-04: Signed rotation drives both visual reels and XPBD retraction!
+        manualWindAngle += deltaRadians
+        if deltaRadians > 0 {
+            ratchetAccumulator += deltaRadians
+            if ratchetAccumulator >= 0.45 {
+                ratchetAccumulator = 0
+                feedback.triggerWindRatchet()
+            }
         }
         let cleared = tapePhysics.wind(deltaRadians: deltaRadians)
         if cleared {
@@ -458,6 +572,7 @@ final class PlayerController: ObservableObject {
             feedback.handle([.cassetteSeated])
         }
         syncPublishedState()
+        requestRender()
     }
 
     /// M05 Accessibility equivalent for circular winding gesture.
@@ -467,6 +582,7 @@ final class PlayerController: ObservableObject {
         deck.clearJam(load: deck.load)
         feedback.handle([.cassetteSeated])
         syncPublishedState()
+        requestRender()
     }
 
     // MARK: - Mechanical Transport Actions
@@ -475,11 +591,13 @@ final class PlayerController: ObservableObject {
         errorBanner = nil
         if phase == .empty || phase == .loading || phase == .failed || phase == .jammed {
             feedback.handle(mechanics.triggerMomentaryPress(.play))
+            requestRender()
             return
         }
         let effects = deck.play()
         if effects.isEmpty {
             feedback.handle(mechanics.triggerMomentaryPress(.play))
+            requestRender()
             return
         }
         apply(effects)
@@ -492,6 +610,7 @@ final class PlayerController: ObservableObject {
         let effects = deck.pause()
         if effects.isEmpty {
             feedback.handle(mechanics.triggerMomentaryPress(.pause))
+            requestRender()
             return
         }
         apply(effects)
@@ -504,6 +623,7 @@ final class PlayerController: ObservableObject {
         let effects = deck.togglePause()
         if effects.isEmpty {
             feedback.handle(mechanics.triggerMomentaryPress(.pause))
+            requestRender()
             return
         }
         apply(effects)
@@ -521,15 +641,21 @@ final class PlayerController: ObservableObject {
 
     func pressEject() {
         foldable.revokeClosePlayIntent()
+        if phase == .playing, let pos = activeProvider.readPosition() {
+            deck.updatePosition(pos.ticket, track: pos.track, offset: pos.offset, hostTime: pos.hostTime)
+        }
         tapePhysics.reset()
         feedback.handle(mechanics.triggerMomentaryPress(.eject))
         let effects = deck.eject()
         if !effects.isEmpty {
+            // P0-04: Apply eject effects (including .saveResume) BEFORE clearing activeTape = nil!
+            apply(effects)
             try? store?.setActiveTape(id: nil)
             activeTape = nil
             activeCoverImage = nil
             refreshLabelCacheKey()
-            apply(effects)
+            updateNowPlaying()
+            requestRender()
         }
     }
 
@@ -597,15 +723,29 @@ final class PlayerController: ObservableObject {
 
         syncPublishedState()
 
-        // M03: Visual reel radius uses SQUARED-RADIUS interpolation for strict GPU area conservation!
+        // M03 & P1-07: Squared-radius area conservation; safe constant spin when duration is unknown!
         let effectivePos = deck.previewPosition ?? deck.confirmedPosition
-        let pose = reelGeometry.pose(at: effectivePos, duration: max(deck.totalDuration, 0))
-        let rMin: Double = 4.8
-        let rMax: Double = 8.2
-        let fracSupply = (pose.supplyRadius * pose.supplyRadius - 121.0) / 408.0
-        let fracTakeUp = (pose.takeUpRadius * pose.takeUpRadius - 121.0) / 408.0
-        let leftVisual = Float(sqrt(rMin * rMin + min(max(fracSupply, 0), 1) * (rMax * rMax - rMin * rMin)))
-        let rightVisual = Float(sqrt(rMin * rMin + min(max(fracTakeUp, 0), 1) * (rMax * rMax - rMin * rMin)))
+        let leftVisual: Float
+        let rightVisual: Float
+        let supplyAngle: Float
+        let takeUpAngle: Float
+
+        if deck.hasUnknownDuration {
+            leftVisual = 6.6
+            rightVisual = 6.6
+            supplyAngle = Float(effectivePos * 2.1) + manualWindAngle
+            takeUpAngle = Float(effectivePos * 2.1) + manualWindAngle
+        } else {
+            let pose = reelGeometry.pose(at: effectivePos, duration: max(deck.totalDuration, 0))
+            let rMin: Double = 4.8
+            let rMax: Double = 8.2
+            let fracSupply = (pose.supplyRadius * pose.supplyRadius - 121.0) / 408.0
+            let fracTakeUp = (pose.takeUpRadius * pose.takeUpRadius - 121.0) / 408.0
+            leftVisual = Float(sqrt(rMin * rMin + min(max(fracSupply, 0), 1) * (rMax * rMax - rMin * rMin)))
+            rightVisual = Float(sqrt(rMin * rMin + min(max(fracTakeUp, 0), 1) * (rMax * rMax - rMin * rMin)))
+            supplyAngle = Float(pose.supplyAngle) + manualWindAngle
+            takeUpAngle = Float(pose.takeUpAngle) + manualWindAngle
+        }
 
         var state = renderState
         state.theme = theme
@@ -616,8 +756,8 @@ final class PlayerController: ObservableObject {
         state.cassetteVisible = mechanics.cassetteVisible
         state.supplyRadiusScale = leftVisual / 7.05
         state.takeUpRadiusScale = rightVisual / 5.6
-        state.supplyAngle = Float(pose.supplyAngle)
-        state.takeUpAngle = Float(pose.takeUpAngle)
+        state.supplyAngle = supplyAngle
+        state.takeUpAngle = takeUpAngle
         state.keyTravels = mechanics.keyTravel
         state.headEngage = headEngageCurrent
         state.hasCoverArt = (activeCoverImage != nil || activeTape != nil)
@@ -633,7 +773,7 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    // MARK: - Effect Execution (Serialized across Dual Providers, H06)
+    // MARK: - Effect Execution (Serialized across Dual Providers, H06 / P1-06)
 
     private func haltAllProviders() {
         localProvider.halt()
@@ -661,7 +801,10 @@ final class PlayerController: ObservableObject {
                         let savedOffset = tape.resume?.offsetSeconds ?? 0
                         self.deck.preparedOptional(ticket, durations: durations, initialTrack: savedTrack, initialOffset: savedOffset)
                         self.syncPublishedState()
+                        self.updateNowPlaying()
+                        self.requestRender()
                     } catch {
+                        guard self.deck.ticket == ticket else { return }
                         self.errorBanner = "无法加载磁带音源：\(error.localizedDescription)"
                         self.deck.preparedOptional(ticket, durations: [])
                         self.syncPublishedState()
@@ -674,14 +817,19 @@ final class PlayerController: ObservableObject {
                     guard let self else { return }
                     do {
                         try await provider.start(ticket: ticket, track: track, at: offset)
-                        // H06: If ticket became stale while awaiting async start, compensate by halting!
+                        // P1-06: Only halt stale provider if it is no longer the active playing provider!
                         if self.deck.ticket != ticket {
-                            provider.halt()
+                            let isSameActive = (provider.sourceType == self.activeProvider.sourceType)
+                                && (self.phase == .playing || self.phase == .starting || self.phase == .seeking)
+                            if !isSameActive {
+                                provider.halt()
+                            }
                             return
                         }
                         let followUp = self.deck.playbackStarted(ticket, success: true)
                         self.apply(followUp)
                     } catch {
+                        guard self.deck.ticket == ticket else { return }
                         self.errorBanner = "播放启动失败：\(error.localizedDescription)"
                         let followUp = self.deck.playbackStarted(ticket, success: false)
                         self.apply(followUp)
@@ -696,16 +844,23 @@ final class PlayerController: ObservableObject {
                         do {
                             try await provider.start(ticket: ticket, track: track, at: offset)
                             if self.deck.ticket != ticket {
-                                provider.halt()
+                                let isSameActive = (provider.sourceType == self.activeProvider.sourceType)
+                                    && (self.phase == .playing || self.phase == .starting || self.phase == .seeking)
+                                if !isSameActive {
+                                    provider.halt()
+                                }
                                 return
                             }
                             self.deck.seekFinished(ticket, track: track, offset: offset)
                             self.syncPublishedState()
+                            self.updateNowPlaying()
                         } catch {
+                            guard self.deck.ticket == ticket else { return }
                             self.errorBanner = "定位失败：\(error.localizedDescription)"
                             provider.halt()
                             _ = self.deck.stop()
                             self.syncPublishedState()
+                            self.updateNowPlaying()
                         }
                     }
                 } else {
@@ -727,13 +882,14 @@ final class PlayerController: ObservableObject {
                 feedback.handle(mechanics.setKeyLatched(.play, latched: true))
 
             case .saveResume(let tapeID, let track, let offset):
-                if activeTape?.sourceType == .local {
+                // P0-04: Persist resume by checking store membership (independent of activeTape == nil)
+                if store?.index.tapes.contains(where: { $0.id == tapeID }) == true {
                     try? store?.saveResume(tapeID: tapeID, trackIndex: track, offsetSeconds: offset)
                     rebuildTapeList()
                 }
 
             case .clearResume(let tapeID):
-                if activeTape?.sourceType == .local {
+                if store?.index.tapes.contains(where: { $0.id == tapeID }) == true {
                     try? store?.clearResume(tapeID: tapeID)
                     rebuildTapeList()
                 }
@@ -744,6 +900,7 @@ final class PlayerController: ObservableObject {
         feedback.handle(mechanics.setKeyLatched(.pause, latched: deck.pauseLatched))
         syncPublishedState()
         updateNowPlaying()
+        requestRender()
     }
 
     private func requestRender() {
@@ -758,6 +915,7 @@ final class PlayerController: ObservableObject {
             displayPosition = nextPos
         }
         if abs(totalDuration - deck.totalDuration) > 0.01 { totalDuration = deck.totalDuration }
+        if hasUnknownDuration != deck.hasUnknownDuration { hasUnknownDuration = deck.hasUnknownDuration }
         let nextPrev = (deck.previewDirection != nil)
         if isPreviewing != nextPrev { isPreviewing = nextPrev }
         let nextJam = (deck.phase == .jammed)
@@ -771,7 +929,7 @@ final class PlayerController: ObservableObject {
         guard let tape = activeTape, tape.tracks.indices.contains(deck.track) else {
             localAudioEngine.updateNowPlaying(
                 albumTitle: nil, trackTitle: nil, trackIndex: 0, trackCount: 0,
-                trackDuration: 0, elapsed: 0, isPlaying: false, canPrevious: false, canNext: false
+                trackDuration: 0, elapsed: 0, isPlaying: false, canPrevious: false, canNext: false, artwork: nil
             )
             return
         }
@@ -785,7 +943,8 @@ final class PlayerController: ObservableObject {
             elapsed: deck.offset,
             isPlaying: phase == .playing,
             canPrevious: canPreviousTrack,
-            canNext: canNextTrack
+            canNext: canNextTrack,
+            artwork: activeCoverImage
         )
     }
 

@@ -1,10 +1,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Inline Carousel + Search shelf used by iPad dual-column and Foldable Open/Laptop/Tent modes (P04 / P07).
+enum InlineShelfMode {
+    case compactStrip
+    case sidebarGrid
+    case gridFull
+}
+
+/// Album-Cover Cassette Gallery used inline on iPhone (compact strip), iPad (full-height left sidebar),
+/// and Foldable Tent/Open/Laptop modes (P04 / P07 / R05).
 struct InlineCarouselShelfView: View {
     @ObservedObject var controller: PlayerController
-    let compact: Bool
+    let mode: InlineShelfMode
     @State private var searchText = ""
 
     private var filteredTapes: [TapeRecord] {
@@ -12,99 +19,216 @@ struct InlineCarouselShelfView: View {
         guard !q.isEmpty else { return controller.tapes }
         return controller.tapes.filter { tape in
             tape.title.lowercased().contains(q) ||
+            tape.artist.lowercased().contains(q) ||
             tape.tracks.contains { $0.title.lowercased().contains(q) }
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(controller.tr("shelf.title"))
-                    .font(.headline)
-                Spacer()
-                TextField(controller.tr("shelf.search"), text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 200)
-            }
-            .padding(.horizontal, 12)
-
+        switch mode {
+        case .compactStrip:
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     ForEach(filteredTapes) { tape in
-                        CassetteCarouselCard(
+                        AlbumCassetteCard(
                             tape: tape,
+                            coverImage: controller.coverImage(for: tape),
                             isActive: controller.activeTape?.id == tape.id,
-                            compact: compact,
-                            sourceBadge: sourceLabel(tape.sourceType)
+                            compact: true,
+                            activeBadge: controller.tr("shelf.current"),
+                            tracksUnit: controller.tr("shelf.tracks_unit")
                         ) {
                             controller.selectTape(tape)
                         }
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
             }
-        }
-    }
+            .frame(height: 112)
 
-    private func sourceLabel(_ type: PlaybackSourceType) -> String {
-        switch type {
-        case .local: return controller.tr("shelf.source.local")
-        case .mockAppleMusic: return controller.tr("shelf.source.mock_am")
-        case .appleMusic: return controller.tr("shelf.source.am")
+        case .sidebarGrid, .gridFull:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(controller.tr("shelf.title"))
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    TextField(controller.tr("shelf.search"), text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.caption)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: 190)
+                }
+                .padding(.horizontal, 12)
+
+                let columns = mode == .gridFull
+                    ? [GridItem(.adaptive(minimum: 170), spacing: 14)]
+                    : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(filteredTapes) { tape in
+                            AlbumCassetteCard(
+                                tape: tape,
+                                coverImage: controller.coverImage(for: tape),
+                                isActive: controller.activeTape?.id == tape.id,
+                                compact: false,
+                                activeBadge: controller.tr("shelf.current"),
+                                tracksUnit: controller.tr("shelf.tracks_unit")
+                            ) {
+                                controller.selectTape(tape)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 16)
+                }
+            }
+            .padding(.top, 6)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+            )
         }
     }
 }
 
-private struct CassetteCarouselCard: View {
+/// Realistic Album-Cover Cassette Card showing 1:1 album artwork inside a tactile cassette sleeve!
+private struct AlbumCassetteCard: View {
     let tape: TapeRecord
+    let coverImage: CGImage?
     let isActive: Bool
     let compact: Bool
-    let sourceBadge: String
+    let activeBadge: String
+    let tracksUnit: String
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 6) {
-                // Vintage cassette label header
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(hex: tape.accentHex))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(sourceBadge)
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white.opacity(0.85))
+            if compact {
+                // Horizontal cassette card with square 1:1 album cover on left + reels/title on right
+                HStack(spacing: 10) {
+                    albumArtworkView(size: 82)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            if isActive {
+                                Text(activeBadge)
+                                    .font(.system(size: 9, weight: .bold))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange, in: Capsule())
+                                    .foregroundStyle(.black)
+                            }
+                            if tape.sourceType != .local {
+                                Image(systemName: "music.note")
+                                    .font(.caption2)
+                                    .foregroundStyle(.pink)
+                            }
+                        }
                         Text(tape.title)
-                            .font(compact ? .caption.bold() : .subheadline.bold())
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                        Text(tape.artist.isEmpty ? "\(tape.tracks.count) \(tracksUnit)" : tape.artist)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.60))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        // Mini cassette dual-reel strip
+                        HStack(spacing: 6) {
+                            Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 2).frame(width: 12, height: 12)
+                            Rectangle().fill(Color(hex: tape.accentHex)).frame(height: 3).clipShape(Capsule())
+                            Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 2).frame(width: 12, height: 12)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(8)
+                .frame(width: 214, height: 102)
+                .background(Color(red: 0.11, green: 0.12, blue: 0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(isActive ? Color.orange : Color.white.opacity(0.10), lineWidth: isActive ? 2 : 1)
+                )
+            } else {
+                // Square 1:1 album cover top + cassette window footer (for iPad Grid & Full Shelf)
+                VStack(alignment: .leading, spacing: 8) {
+                    ZStack(alignment: .topTrailing) {
+                        albumArtworkView(size: nil)
+                            .aspectRatio(1.0, contentMode: .fit)
+                        if isActive {
+                            Text(activeBadge)
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(Color.orange, in: Capsule())
+                                .foregroundStyle(.black)
+                                .padding(6)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tape.title)
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
+                        HStack {
+                            Text(tape.artist)
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.58))
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(tape.tracks.count) \(tracksUnit)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.50))
+                        }
                     }
-                    .padding(8)
-                }
-                .frame(height: compact ? 48 : 64)
 
-                // Dual reel visual motif
-                HStack {
-                    Circle().strokeBorder(Color.white.opacity(0.5), lineWidth: 3).frame(width: 20, height: 20)
-                    Spacer()
-                    Text("\(tape.tracks.count) 首")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.75))
-                    Spacer()
-                    Circle().strokeBorder(Color.white.opacity(0.5), lineWidth: 3).frame(width: 20, height: 20)
+                    // Cassette reel window bar
+                    HStack {
+                        Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 2).frame(width: 14, height: 14)
+                        Spacer()
+                        Capsule().fill(Color(hex: tape.accentHex)).frame(width: 36, height: 4)
+                        Spacer()
+                        Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 2).frame(width: 14, height: 14)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.40), in: RoundedRectangle(cornerRadius: 6))
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                .padding(10)
+                .background(Color(red: 0.11, green: 0.12, blue: 0.15), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(isActive ? Color.orange : Color.white.opacity(0.10), lineWidth: isActive ? 2 : 1)
+                )
             }
-            .padding(10)
-            .frame(width: compact ? 180 : 210)
-            .background(Color(red: 0.16, green: 0.17, blue: 0.20), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isActive ? Color.orange : Color.white.opacity(0.12), lineWidth: isActive ? 2.5 : 1)
-            )
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func albumArtworkView(size: CGFloat?) -> some View {
+        if let cg = coverImage {
+            Image(decorative: cg, scale: 1.0)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(hex: tape.accentHex))
+                .frame(width: size, height: size)
+                .overlay(
+                    Image(systemName: "recordingtape")
+                        .font(.title2)
+                        .foregroundStyle(.white.opacity(0.75))
+                )
+        }
     }
 }
 
@@ -113,7 +237,7 @@ struct TapeShelfSheet: View {
     @ObservedObject var controller: PlayerController
 
     @State private var searchText = ""
-    @State private var viewMode = 0 // 0 = Carousel + List, 1 = List only
+    @State private var viewMode = 0 // 0 = Carousel, 1 = Grid, 2 = List
     @State private var showFileImporter = false
     @State private var pendingCandidates: [ImportCandidate] = []
     @State private var showImportPreview = false
@@ -129,6 +253,7 @@ struct TapeShelfSheet: View {
         guard !q.isEmpty else { return controller.tapes }
         return controller.tapes.filter { tape in
             tape.title.lowercased().contains(q) ||
+            tape.artist.lowercased().contains(q) ||
             tape.tracks.contains { $0.title.lowercased().contains(q) }
         }
     }
@@ -145,9 +270,9 @@ struct TapeShelfSheet: View {
                 }
                 if isProbingFiles {
                     Section {
-                        HStack {
+                        HStack(spacing: 10) {
                             ProgressView()
-                            Text("正在后台解码校验音频文件…")
+                            Text(controller.tr("shelf.probing"))
                                 .font(.caption)
                         }
                     }
@@ -155,23 +280,46 @@ struct TapeShelfSheet: View {
                 if viewMode == 0 {
                     Section {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
+                            HStack(spacing: 14) {
                                 ForEach(filteredTapes) { tape in
-                                    CassetteCarouselCard(
+                                    AlbumCassetteCard(
                                         tape: tape,
+                                        coverImage: controller.coverImage(for: tape),
                                         isActive: controller.activeTape?.id == tape.id,
                                         compact: false,
-                                        sourceBadge: tape.sourceType == .local ? controller.tr("shelf.source.local") : controller.tr("shelf.source.mock_am")
+                                        activeBadge: controller.tr("shelf.current"),
+                                        tracksUnit: controller.tr("shelf.tracks_unit")
                                     ) {
                                         controller.selectTape(tape)
                                         dismiss()
                                     }
+                                    .frame(width: 185)
                                 }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 6)
                         }
                     }
+                } else if viewMode == 1 {
+                    Section {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                            ForEach(filteredTapes) { tape in
+                                AlbumCassetteCard(
+                                    tape: tape,
+                                    coverImage: controller.coverImage(for: tape),
+                                    isActive: controller.activeTape?.id == tape.id,
+                                    compact: false,
+                                    activeBadge: controller.tr("shelf.current"),
+                                    tracksUnit: controller.tr("shelf.tracks_unit")
+                                ) {
+                                    controller.selectTape(tape)
+                                    dismiss()
+                                }
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
                 }
+
                 Section(controller.tr("shelf.title")) {
                     ForEach(filteredTapes) { tape in
                         Button {
@@ -179,28 +327,36 @@ struct TapeShelfSheet: View {
                             dismiss()
                         } label: {
                             HStack(spacing: 12) {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color(hex: tape.accentHex))
-                                    .frame(width: 10, height: 46)
+                                if let cg = controller.coverImage(for: tape) {
+                                    Image(decorative: cg, scale: 1.0)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 48, height: 48)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                } else {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(Color(hex: tape.accentHex))
+                                        .frame(width: 48, height: 48)
+                                }
                                 VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
+                                    HStack(spacing: 6) {
                                         Text(tape.title)
                                             .font(.headline)
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                         if controller.activeTape?.id == tape.id {
-                                            Text("当前")
+                                            Text(controller.tr("shelf.current"))
                                                 .font(.caption2.bold())
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
-                                                .background(Color.orange.opacity(0.2), in: Capsule())
+                                                .background(Color.orange.opacity(0.22), in: Capsule())
                                                 .foregroundStyle(.orange)
                                         }
                                     }
                                     HStack(spacing: 8) {
-                                        Text("\(tape.tracks.count) 首 · \(formatTime(tape.totalDuration))")
+                                        Text("\(tape.tracks.count) \(controller.tr("shelf.tracks_unit")) · \(formatTime(tape.totalDuration))")
                                         if let resume = tape.resume {
-                                            Text("续播 第\(resume.trackIndex + 1)曲 \(formatTime(resume.offsetSeconds))")
+                                            Text("\(controller.tr("shelf.resume")) #\(resume.trackIndex + 1) \(formatTime(resume.offsetSeconds))")
                                                 .foregroundStyle(.orange)
                                         }
                                     }
@@ -219,13 +375,13 @@ struct TapeShelfSheet: View {
                                 Button(role: .destructive) {
                                     deletingTape = tape
                                 } label: {
-                                    Label("移除", systemImage: "trash")
+                                    Label(controller.tr("btn.remove"), systemImage: "trash")
                                 }
                                 Button {
                                     renamingTape = tape
                                     renameText = tape.title
                                 } label: {
-                                    Label("重命名", systemImage: "pencil")
+                                    Label(controller.tr("btn.rename"), systemImage: "pencil")
                                 }
                                 .tint(.blue)
                             }
@@ -242,10 +398,11 @@ struct TapeShelfSheet: View {
                 ToolbarItem(placement: .principal) {
                     Picker("", selection: $viewMode) {
                         Text(controller.tr("shelf.carousel")).tag(0)
-                        Text(controller.tr("shelf.list")).tag(1)
+                        Text(controller.tr("shelf.grid")).tag(1)
+                        Text(controller.tr("shelf.list")).tag(2)
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 140)
+                    .frame(width: 190)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -272,29 +429,33 @@ struct TapeShelfSheet: View {
                         showImportPreview = true
                     }
                 case .failure(let error):
-                    importError = "文件选择失败：\(error.localizedDescription)"
+                    importError = error.localizedDescription
                 }
             }
             .sheet(isPresented: $showImportPreview) {
-                ImportPreviewSheet(candidates: pendingCandidates) { title, ordered in
-                    do {
-                        let created = try controller.commitImport(title: title, orderedCandidates: ordered)
-                        controller.selectTape(created)
-                        showImportPreview = false
-                        dismiss()
-                    } catch {
-                        importError = "导入失败：\(error.localizedDescription)"
-                        showImportPreview = false
+                ImportPreviewSheet(controller: controller, candidates: pendingCandidates) { title, ordered in
+                    showImportPreview = false
+                    isProbingFiles = true
+                    Task {
+                        do {
+                            let created = try await controller.commitImportAsync(title: title, orderedCandidates: ordered)
+                            isProbingFiles = false
+                            controller.selectTape(created)
+                            dismiss()
+                        } catch {
+                            isProbingFiles = false
+                            importError = error.localizedDescription
+                        }
                     }
                 }
             }
-            .alert("重命名磁带", isPresented: Binding(
+            .alert(controller.tr("shelf.rename_title"), isPresented: Binding(
                 get: { renamingTape != nil },
                 set: { if !$0 { renamingTape = nil } }
             )) {
-                TextField("磁带名称", text: $renameText)
-                Button("取消", role: .cancel) { renamingTape = nil }
-                Button("保存") {
+                TextField(controller.tr("shelf.rename_placeholder"), text: $renameText)
+                Button(controller.tr("btn.cancel"), role: .cancel) { renamingTape = nil }
+                Button(controller.tr("btn.save")) {
                     if let target = renamingTape {
                         controller.renameTape(id: target.id, newTitle: renameText)
                     }
@@ -302,22 +463,22 @@ struct TapeShelfSheet: View {
                 }
             }
             .confirmationDialog(
-                "移除这盘磁带？",
+                controller.tr("shelf.delete_title"),
                 isPresented: Binding(
                     get: { deletingTape != nil },
                     set: { if !$0 { deletingTape = nil } }
                 ),
                 titleVisibility: .visible
             ) {
-                Button("仅移除应用内副本", role: .destructive) {
+                Button(controller.tr("shelf.delete_confirm"), role: .destructive) {
                     if let target = deletingTape {
                         controller.deleteTape(id: target.id)
                     }
                     deletingTape = nil
                 }
-                Button("取消", role: .cancel) { deletingTape = nil }
+                Button(controller.tr("btn.cancel"), role: .cancel) { deletingTape = nil }
             } message: {
-                Text("只会删除本应用内的磁带副本，不会删除你手机中的原始音频文件。")
+                Text(controller.tr("shelf.delete_msg"))
             }
         }
     }
@@ -331,14 +492,16 @@ struct TapeShelfSheet: View {
 
 private struct ImportPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var controller: PlayerController
     @State var candidates: [ImportCandidate]
     @State private var albumTitle: String
     let onCommit: (String, [ImportCandidate]) -> Void
 
-    init(candidates: [ImportCandidate], onCommit: @escaping (String, [ImportCandidate]) -> Void) {
+    init(controller: PlayerController, candidates: [ImportCandidate], onCommit: @escaping (String, [ImportCandidate]) -> Void) {
+        self.controller = controller
         self._candidates = State(initialValue: candidates)
-        let defaultName = candidates.first?.sourceURL.deletingLastPathComponent().lastPathComponent ?? "新磁带专辑"
-        self._albumTitle = State(initialValue: defaultName.isEmpty ? "新磁带专辑" : defaultName)
+        let defaultName = candidates.first?.sourceURL.deletingLastPathComponent().lastPathComponent ?? "New Album Tape"
+        self._albumTitle = State(initialValue: defaultName.isEmpty ? "New Album Tape" : defaultName)
         self.onCommit = onCommit
     }
 
@@ -348,17 +511,17 @@ private struct ImportPreviewSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("磁带标签") {
-                    TextField("输入专辑或磁带名称", text: $albumTitle)
+                Section(controller.tr("import.label_section")) {
+                    TextField(controller.tr("import.label_placeholder"), text: $albumTitle)
                 }
                 if invalidCount > 0 {
                     Section {
-                        Text("发现 \(invalidCount) 个不可读文件，导入时将仅保留 \(validCount) 首有效曲目。")
+                        Text("\(invalidCount) invalid / \(validCount) valid")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
                 }
-                Section("曲目顺序（可拖动排序）") {
+                Section(controller.tr("import.order_section")) {
                     ForEach(Array(candidates.enumerated()), id: \.offset) { idx, item in
                         HStack {
                             Text("\(idx + 1).")
@@ -389,13 +552,13 @@ private struct ImportPreviewSheet: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("导入预览")
+            .navigationTitle(controller.tr("import.title"))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
+                    Button(controller.tr("btn.cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("生成磁带") {
+                    Button(controller.tr("import.create")) {
                         onCommit(albumTitle, candidates)
                     }
                     .disabled(validCount == 0)
@@ -454,7 +617,7 @@ struct TrackListSheet: View {
                         Image(systemName: "backward.end.fill")
                     }
                     .disabled(!controller.canPreviousTrack)
-                    .accessibilityLabel("上一曲")
+                    .accessibilityLabel(controller.tr("btn.prev_track"))
 
                     Button {
                         controller.nextTrack()
@@ -462,7 +625,7 @@ struct TrackListSheet: View {
                         Image(systemName: "forward.end.fill")
                     }
                     .disabled(!controller.canNextTrack)
-                    .accessibilityLabel("下一曲")
+                    .accessibilityLabel(controller.tr("btn.next_track"))
                 }
             }
         }
@@ -506,20 +669,21 @@ struct SettingsAndDiagnosticsSheet: View {
                     Toggle(controller.tr("settings.skip_anim"), isOn: $controller.skipLongAnimations)
                 }
 
-                Section("多形态与双音源（Simulator-First）") {
+                Section(controller.tr("settings.form_factor")) {
                     Toggle(controller.tr("settings.foldable"), isOn: $controller.foldableSimulatorEnabled)
-                    Toggle("显示 Apple Music 模拟目录（Mock）", isOn: $controller.includeMockAppleMusic)
+                    Toggle(controller.tr("settings.auto_play_close"), isOn: $controller.autoPlayOnClose)
+                    Toggle(controller.tr("settings.mock_am"), isOn: $controller.includeMockAppleMusic)
                 }
 
                 if !controller.motion.sensorAvailable && controller.dynamicReflectionEnabled {
-                    Section("模拟器姿态调试") {
+                    Section(controller.tr("settings.sim_tilt")) {
                         VStack(alignment: .leading) {
-                            Text("左右倾斜：\(Int(manualRoll))°").font(.caption)
+                            Text("\(controller.tr("settings.sim_roll"))：\(Int(manualRoll))°").font(.caption)
                             Slider(value: $manualRoll, in: -22...22)
                                 .onChange(of: manualRoll) { _, _ in
                                     controller.motion.setManualTilt(pitchDegrees: Float(manualPitch), rollDegrees: Float(manualRoll))
                                 }
-                            Text("前后倾斜：\(Int(manualPitch))°").font(.caption)
+                            Text("\(controller.tr("settings.sim_pitch"))：\(Int(manualPitch))°").font(.caption)
                             Slider(value: $manualPitch, in: -22...22)
                                 .onChange(of: manualPitch) { _, _ in
                                     controller.motion.setManualTilt(pitchDegrees: Float(manualPitch), rollDegrees: Float(manualRoll))
@@ -528,14 +692,14 @@ struct SettingsAndDiagnosticsSheet: View {
                     }
                 }
 
-                Section("工程验证入口（M0 / T04 / T05）") {
-                    NavigationLink("材质样片对照（T04 / T05）") {
+                Section(controller.tr("settings.engineering")) {
+                    NavigationLink(controller.tr("settings.material_study")) {
                         MaterialStudyScreen()
-                            .navigationTitle("材质对照")
+                            .navigationTitle(controller.tr("settings.material_study"))
                     }
-                    NavigationLink("音频时钟探针（M0 / T03）") {
+                    NavigationLink(controller.tr("settings.audio_probe")) {
                         ProbeScreen()
-                            .navigationTitle("音频探针")
+                            .navigationTitle(controller.tr("settings.audio_probe"))
                     }
                 }
             }

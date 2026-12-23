@@ -10,45 +10,56 @@ struct DeckPlayerScreen: View {
     @State private var showTracks = false
     @State private var showSettings = false
     @State private var lastWindAngle: Double?
+    @State private var activeWindReelLeft: Bool?
+
+    private let studioBG = Color(red: 0.04, green: 0.045, blue: 0.06)
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
-                if controller.foldableSimulatorEnabled {
-                    FoldableSimulatorBar(controller: controller)
-                        .padding(.horizontal, 12)
-                }
+            ZStack {
+                studioBG.ignoresSafeArea()
 
-                // Multi-form-factor adaptive body (iPhone / Native iPad / Foldable 4-mode)
-                if controller.foldableSimulatorEnabled && controller.foldablePosture == .tent {
-                    InlineCarouselShelfView(controller: controller, compact: false)
-                } else if controller.foldableSimulatorEnabled && controller.foldablePosture == .laptop {
-                    VStack(spacing: 8) {
-                        InlineCarouselShelfView(controller: controller, compact: true)
-                            .frame(maxHeight: 165)
-                        deckColumn
+                VStack(spacing: 8) {
+                    if controller.foldableSimulatorEnabled {
+                        FoldableSimulatorBar(controller: controller)
+                            .padding(.horizontal, 12)
                     }
-                } else if (hSizeClass == .regular) || (controller.foldableSimulatorEnabled && controller.foldablePosture == .open) {
-                    HStack(spacing: 12) {
-                        InlineCarouselShelfView(controller: controller, compact: false)
-                            .frame(maxWidth: 340)
-                        deckColumn
+
+                    // Multi-form-factor adaptive body (iPhone / Native iPad / Foldable 4-mode)
+                    if controller.foldableSimulatorEnabled && controller.foldablePosture == .tent {
+                        InlineCarouselShelfView(controller: controller, mode: .gridFull)
+                    } else if controller.foldableSimulatorEnabled && controller.foldablePosture == .laptop {
+                        VStack(spacing: 8) {
+                            InlineCarouselShelfView(controller: controller, mode: .compactStrip)
+                                .frame(maxHeight: 136)
+                            deckColumn(showInlineStrip: false)
+                        }
+                    } else if (hSizeClass == .regular) || (controller.foldableSimulatorEnabled && controller.foldablePosture == .open) {
+                        HStack(spacing: 14) {
+                            InlineCarouselShelfView(controller: controller, mode: .sidebarGrid)
+                                .frame(minWidth: 320, maxWidth: 390)
+                            deckColumn(showInlineStrip: false)
+                        }
+                        .padding(.horizontal, 12)
+                    } else {
+                        deckColumn(showInlineStrip: true)
                     }
-                    .padding(.horizontal, 8)
-                } else {
-                    deckColumn
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 6)
+            .preferredColorScheme(.dark)
             .navigationBarHidden(true)
             .sheet(isPresented: $showShelf) {
                 TapeShelfSheet(controller: controller)
+                    .preferredColorScheme(.dark)
             }
             .sheet(isPresented: $showTracks) {
                 TrackListSheet(controller: controller)
+                    .preferredColorScheme(.dark)
             }
             .sheet(isPresented: $showSettings) {
                 SettingsAndDiagnosticsSheet(controller: controller)
+                    .preferredColorScheme(.dark)
             }
             .onChange(of: scenePhase) { _, newPhase in
                 controller.setBackground(newPhase != .active)
@@ -59,191 +70,298 @@ struct DeckPlayerScreen: View {
         }
     }
 
-    private var deckColumn: some View {
-        VStack(spacing: 10) {
-            // Header strip with Theme quick-switch & Shelf button
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(controller.activeTape?.title ?? controller.tr("app.title"))
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text(controller.statusLabel)
-                        .font(.caption)
-                        .foregroundStyle(controller.isJammed ? Color.red : (controller.phase == .playing ? Color.orange : Color.secondary))
-                        .lineLimit(1)
-                }
-                Spacer()
-                Menu {
-                    ForEach(ChassisTheme.allCases, id: \.self) { t in
-                        Button {
-                            controller.theme = t
-                        } label: {
-                            Label(controller.tr(t.l10nKey), systemImage: controller.theme == t ? "checkmark" : "square.3.layers.3d")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "paintpalette")
-                        .frame(minWidth: 40, minHeight: 36)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel(controller.tr("settings.theme"))
-
-                Button {
-                    showShelf = true
-                } label: {
-                    Label(controller.tr("btn.shelf"), systemImage: "rectangle.stack")
-                        .font(.subheadline.weight(.medium))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.85, green: 0.34, blue: 0.14))
-                .accessibilityLabel(controller.tr("btn.shelf"))
-            }
-            .padding(.horizontal)
-
+    private func deckColumn(showInlineStrip: Bool) -> some View {
+        VStack(spacing: 9) {
+            deckHeader
             if let error = controller.errorBanner {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(error)
-                        .font(.caption)
-                        .lineLimit(2)
-                    Spacer()
-                    if controller.phase == .failed {
-                        Button(controller.tr("btn.retry")) { controller.retryPreparation() }
-                            .font(.caption.bold())
-                        Button(controller.tr("btn.eject")) { controller.pressEject() }
-                            .font(.caption)
-                    }
-                }
-                .padding(10)
-                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal)
+                errorBannerView(error)
             }
-
-            // 3D Metal Deck Canvas with Finger/Pencil Circular Winding Gesture when Jammed (P06)
-            ZStack(alignment: .bottom) {
-                InteractiveDeckMetalView(controller: controller)
-                    .aspectRatio(0.92, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay {
-                        if controller.isJammed {
-                            GeometryReader { geo in
-                                Color.clear
-                                    .contentShape(Rectangle())
-                                    .gesture(
-                                        DragGesture(minimumDistance: 2)
-                                            .onChanged { value in
-                                                let center = CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.36)
-                                                let dx = Double(value.location.x - center.x)
-                                                let dy = Double(value.location.y - center.y)
-                                                // Center deadzone prevents angle jitter near hub center (H08)
-                                                guard hypot(dx, dy) > 14 else { return }
-                                                let angle = atan2(dy, dx)
-                                                if let prev = lastWindAngle {
-                                                    var delta = angle - prev
-                                                    // Wrap across ±π cleanly
-                                                    if delta > .pi { delta -= 2 * .pi }
-                                                    if delta < -.pi { delta += 2 * .pi }
-                                                    controller.windReel(deltaRadians: Float(abs(delta)))
-                                                }
-                                                lastWindAngle = angle
-                                            }
-                                            .onEnded { _ in
-                                                lastWindAngle = nil
-                                            }
-                                    )
-                            }
-                        }
-                    }
-
-                if controller.isJammed {
-                    HStack(spacing: 10) {
-                        Text(String(format: "松弛 %.0f mm", controller.slackLengthMM))
-                            .font(.caption.monospacedDigit().bold())
-                            .foregroundStyle(.white)
-                        Button(controller.tr("btn.wind_auto")) {
-                            controller.autoWindJam()
-                        }
-                        .font(.caption.bold())
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, 10)
-                }
+            deckMetalCanvas
+            Text(controller.tr("key.hint"))
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+            deckLCDReadout
+            if showInlineStrip {
+                InlineCarouselShelfView(controller: controller, mode: .compactStrip)
             }
-            .padding(.horizontal, 12)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(controller.tr("app.title"))
-            .accessibilityValue("\(controller.activeTape?.title ?? controller.tr("track.empty"))，\(controller.statusLabel)，\(formatTime(controller.displayPosition))")
+            deckUtilityBar
+        }
+    }
 
-            // LCD Readout Strip
-            VStack(spacing: 6) {
-                HStack {
-                    Text(controller.currentTrackTitle)
-                        .font(.subheadline.weight(.semibold))
+    private var deckHeader: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(ledDotColor)
+                        .frame(width: 7, height: 7)
+                    Text(controller.activeTape?.title ?? controller.tr("app.title"))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer()
-                    Text("\(formatTime(controller.displayPosition)) / \(formatTime(controller.totalDuration))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(controller.isPreviewing ? .orange : .white.opacity(0.8))
                 }
-                GeometryReader { geo in
-                    let progress = controller.totalDuration > 0 ? min(max(controller.displayPosition / controller.totalDuration, 0), 1) : 0
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.15))
+                Text(controller.statusLabel)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(controller.isJammed ? Color.red : (controller.phase == .playing ? Color.orange : Color.white.opacity(0.62)))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Menu {
+                ForEach(ChassisTheme.allCases, id: \.self) { t in
+                    Button {
+                        controller.theme = t
+                    } label: {
+                        Label(controller.tr(t.l10nKey), systemImage: controller.theme == t ? "checkmark" : "square.3.layers.3d")
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "paintpalette")
+                    Text(controller.theme.modelCode)
+                        .font(.caption.monospaced().bold())
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 34)
+                .background(Color.white.opacity(0.10), in: Capsule())
+                .foregroundStyle(.white)
+            }
+            .accessibilityLabel(controller.tr("settings.theme"))
+
+            Button {
+                showShelf = true
+            } label: {
+                Label(controller.tr("btn.shelf"), systemImage: "rectangle.stack.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .background(Color(red: 0.86, green: 0.34, blue: 0.14), in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .accessibilityLabel(controller.tr("btn.shelf"))
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func errorBannerView(_ error: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(error)
+                .font(.caption)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            Spacer()
+            if controller.phase == .failed {
+                Button(controller.tr("btn.retry")) { controller.retryPreparation() }
+                    .font(.caption.bold())
+                    .foregroundStyle(.orange)
+                Button(controller.tr("btn.eject")) { controller.pressEject() }
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 16)
+    }
+
+    private var deckMetalCanvas: some View {
+        ZStack(alignment: .bottom) {
+            InteractiveDeckMetalView(controller: controller)
+                .aspectRatio(0.92, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(controller.tr("app.title"))
+                .accessibilityValue("\(controller.activeTape?.title ?? controller.tr("track.empty"))，\(controller.statusLabel)，\(formatTime(controller.displayPosition))")
+                .overlay {
+                    GeometryReader { geo in
+                        deckInteractionOverlay(in: geo.size)
+                    }
+                }
+
+            if controller.isJammed {
+                HStack(spacing: 10) {
+                    Text(String(format: "SLACK %.0f mm", controller.slackLengthMM))
+                        .font(.caption.monospacedDigit().bold())
+                        .foregroundStyle(.white)
+                    Button(controller.tr("btn.wind_auto")) {
+                        controller.autoWindJam()
+                    }
+                    .font(.caption.bold())
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.bottom, 10)
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder
+    private func deckInteractionOverlay(in size: CGSize) -> some View {
+        let w = Double(size.width)
+        let h = Double(size.height)
+        let aspect = w / max(h, 1.0)
+        let halfH = max(68.0, 61.0 / aspect)
+        let halfW = aspect * halfH
+
+        let keyStepX = 14.5 / (2.0 * halfW) * w
+        let keyHeight = max(52.0, 22.0 / (2.0 * halfH) * h)
+        let keyCenterY = (0.5 - (-31.3) / (2.0 * halfH)) * h
+
+        Direct3DKeyOverlay(
+            controller: controller,
+            keyStepX: keyStepX,
+            keyHeight: keyHeight,
+            centerX: w * 0.5,
+            centerY: keyCenterY
+        )
+
+        if controller.isJammed {
+            let leftCenter = CGPoint(
+                x: (0.5 + (-15.0) / (2.0 * halfW)) * w,
+                y: (0.5 - 13.0 / (2.0 * halfH)) * h
+            )
+            let rightCenter = CGPoint(
+                x: (0.5 + 15.0 / (2.0 * halfW)) * w,
+                y: (0.5 - 13.0 / (2.0 * halfH)) * h
+            )
+            Color.clear
+                .frame(width: size.width, height: size.height * 0.62)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { value in
+                            let useLeft = activeWindReelLeft ?? (value.startLocation.x < size.width * 0.5)
+                            activeWindReelLeft = useLeft
+                            let center = useLeft ? leftCenter : rightCenter
+                            let dx = Double(value.location.x - center.x)
+                            let dy = Double(value.location.y - center.y)
+                            guard hypot(dx, dy) > 12 else { return }
+                            let angle = atan2(dy, dx)
+                            if let prev = lastWindAngle {
+                                var delta = angle - prev
+                                if delta > .pi { delta -= 2 * .pi }
+                                if delta < -.pi { delta += 2 * .pi }
+                                controller.windReel(deltaRadians: Float(delta))
+                            }
+                            lastWindAngle = angle
+                        }
+                        .onEnded { _ in
+                            lastWindAngle = nil
+                            activeWindReelLeft = nil
+                        }
+                )
+        }
+    }
+
+    private var deckLCDReadout: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Text(controller.currentTrackTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer()
+                if controller.tapeDSPEnabled {
+                    Text("DSP")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.25), in: Capsule())
+                        .foregroundStyle(.orange)
+                }
+                if controller.staticNoiseEnabled {
+                    Text("HISS")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.cyan.opacity(0.22), in: Capsule())
+                        .foregroundStyle(.cyan)
+                }
+                Text("\(formatTime(controller.displayPosition)) / \(controller.hasUnknownDuration ? "--:--" : formatTime(controller.totalDuration))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(controller.isPreviewing ? .orange : .white.opacity(0.8))
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14))
+                    if controller.hasUnknownDuration {
                         Capsule()
-                            .fill(controller.isJammed ? Color.red : (controller.isPreviewing ? Color.orange : Color(red: 0.90, green: 0.42, blue: 0.18)))
+                            .fill(Color.orange.opacity(0.65))
+                            .frame(width: geo.size.width * 0.32)
+                            .offset(x: geo.size.width * 0.34)
+                    } else {
+                        let progress = controller.totalDuration > 0 ? min(max(controller.displayPosition / controller.totalDuration, 0), 1) : 0
+                        Capsule()
+                            .fill(controller.isJammed ? Color.red : (controller.isPreviewing ? Color.orange : Color(red: 0.92, green: 0.42, blue: 0.16)))
                             .frame(width: geo.size.width * progress)
                     }
                 }
-                .frame(height: 5)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Color(red: 0.10, green: 0.11, blue: 0.13), in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal)
+            .frame(height: 5)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(red: 0.09, green: 0.10, blue: 0.13), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .padding(.horizontal, 14)
+    }
 
-            // Six-Key Tactile Transport Deck
-            TransportKeyBar(controller: controller)
-                .padding(.horizontal, 12)
-
-            // Bottom Utility Bar: Tracks, Simulate Jam, Settings
-            HStack {
-                Button {
-                    showTracks = true
-                } label: {
-                    Label(controller.tr("btn.tracks"), systemImage: "list.bullet")
-                        .frame(minWidth: 68, minHeight: 44)
-                }
-                .disabled(controller.activeTape == nil)
-
-                Spacer()
-
-                Button {
-                    controller.triggerTapeJam()
-                } label: {
-                    Label(controller.tr("btn.jam"), systemImage: "scribble.variable")
-                        .frame(minWidth: 88, minHeight: 44)
-                }
-                .disabled(controller.activeTape == nil || controller.isJammed)
-                .tint(.orange)
-
-                Spacer()
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Label(controller.tr("btn.settings"), systemImage: "slider.horizontal.3")
-                        .frame(minWidth: 68, minHeight: 44)
-                }
+    private var deckUtilityBar: some View {
+        HStack {
+            Button {
+                showTracks = true
+            } label: {
+                Label(controller.tr("btn.tracks"), systemImage: "list.bullet")
+                    .frame(minWidth: 68, minHeight: 40)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 16)
+            .disabled(controller.activeTape == nil)
+
+            Spacer()
+
+            Button {
+                controller.triggerTapeJam()
+            } label: {
+                Label(controller.tr("btn.jam"), systemImage: "scribble.variable")
+                    .frame(minWidth: 88, minHeight: 40)
+            }
+            .disabled(controller.activeTape == nil || controller.isJammed || controller.phase == .failed)
+            .tint(.orange)
+
+            Spacer()
+
+            Button {
+                showSettings = true
+            } label: {
+                Label(controller.tr("btn.settings"), systemImage: "slider.horizontal.3")
+                    .frame(minWidth: 68, minHeight: 40)
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white.opacity(0.88))
+        .padding(.horizontal, 20)
+    }
+
+    private var ledDotColor: Color {
+        if controller.isJammed { return .red }
+        switch controller.phase {
+        case .playing: return Color(red: 1.0, green: 0.36, blue: 0.12)
+        case .ready, .paused: return Color(red: 0.40, green: 0.85, blue: 0.55)
+        default: return Color.white.opacity(0.3)
         }
     }
 
@@ -254,128 +372,99 @@ struct DeckPlayerScreen: View {
     }
 }
 
-private struct FoldableSimulatorBar: View {
+/// Transparent hit-testing zones aligned 1:1 with the 6 physical 3D keys on the Metal Walkman.
+/// Replaces the duplicate SwiftUI button bar while preserving full short-tap, 350ms long-press scrub,
+/// drag-out cancel (H06), and VoiceOver accessibility (P1-10)!
+private struct Direct3DKeyOverlay: View {
     @ObservedObject var controller: PlayerController
+    let keyStepX: Double
+    let keyHeight: Double
+    let centerX: Double
+    let centerY: Double
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack {
-                Text(controller.language == .en ? controller.foldablePosture.displayTitleEN : controller.foldablePosture.displayTitleZH)
-                    .font(.caption.bold())
-                Spacer()
-                Text("\(Int(controller.foldAngleDegrees))°")
-                    .font(.caption.monospacedDigit())
-                Button("Tent") {
-                    controller.setTentMode(controller.foldablePosture != .tent)
-                }
-                .font(.caption2.bold())
-                .buttonStyle(.bordered)
-            }
-            Slider(value: $controller.foldAngleDegrees, in: 0...180, step: 1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-private struct TransportKeyBar: View {
-    @ObservedObject var controller: PlayerController
-
-    var body: some View {
-        HStack(spacing: 6) {
-            SeekHoldKeyButton(
+        HStack(spacing: 0) {
+            Direct3DSeekKeyZone(
                 title: controller.tr("key.rew"),
-                symbol: "backward.fill",
                 accessibilityHint: "轻按后退 10 秒，长按连续静音倒带预览",
                 onShortTap: { controller.shortSeek(forward: false) },
                 onLongPressStart: { controller.beginPreview(forward: false) },
                 onLongPressEnd: { controller.commitPreview(forward: false) },
                 onLongPressCancel: { controller.cancelPreview(forward: false) }
             )
+            .frame(width: keyStepX, height: keyHeight)
 
-            KeyButton(
+            Direct3DButtonZone(
                 title: controller.tr("key.play"),
-                symbol: "play.fill",
-                isAccent: true,
                 isLatched: controller.playLatched,
+                latchedText: controller.tr("key.latched"),
+                unlatchedText: controller.tr("key.unlatched"),
                 action: { controller.pressPlay() }
             )
+            .frame(width: keyStepX, height: keyHeight)
 
-            KeyButton(
+            Direct3DButtonZone(
                 title: controller.tr("key.pause"),
-                symbol: "pause.fill",
-                isAccent: false,
                 isLatched: controller.pauseLatched,
+                latchedText: controller.tr("key.latched"),
+                unlatchedText: controller.tr("key.unlatched"),
                 action: { controller.togglePause() }
             )
+            .frame(width: keyStepX, height: keyHeight)
 
-            KeyButton(
+            Direct3DButtonZone(
                 title: controller.tr("key.stop"),
-                symbol: "stop.fill",
-                isAccent: false,
                 isLatched: false,
+                latchedText: controller.tr("key.latched"),
+                unlatchedText: controller.tr("key.unlatched"),
                 action: { controller.pressStop() }
             )
+            .frame(width: keyStepX, height: keyHeight)
 
-            SeekHoldKeyButton(
+            Direct3DSeekKeyZone(
                 title: controller.tr("key.fwd"),
-                symbol: "forward.fill",
                 accessibilityHint: "轻按前进 10 秒，长按连续静音快进预览",
                 onShortTap: { controller.shortSeek(forward: true) },
                 onLongPressStart: { controller.beginPreview(forward: true) },
                 onLongPressEnd: { controller.commitPreview(forward: true) },
                 onLongPressCancel: { controller.cancelPreview(forward: true) }
             )
+            .frame(width: keyStepX, height: keyHeight)
 
-            KeyButton(
+            Direct3DButtonZone(
                 title: controller.tr("key.eject"),
-                symbol: "eject.fill",
-                isAccent: false,
                 isLatched: false,
+                latchedText: controller.tr("key.latched"),
+                unlatchedText: controller.tr("key.unlatched"),
                 action: { controller.pressEject() }
             )
+            .frame(width: keyStepX, height: keyHeight)
         }
+        .position(x: centerX, y: centerY)
     }
 }
 
-private struct KeyButton: View {
+private struct Direct3DButtonZone: View {
     let title: String
-    let symbol: String
-    let isAccent: Bool
     let isLatched: Bool
+    let latchedText: String
+    let unlatchedText: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .bold))
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .foregroundStyle(isAccent ? .white : (isLatched ? .orange : .primary))
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isAccent ? Color(red: 0.86, green: 0.34, blue: 0.14) : Color(.secondarySystemFill))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isLatched ? Color.orange : Color.clear, lineWidth: 2)
-            )
-            .scaleEffect(isLatched ? 0.96 : 1.0)
+            Color.clear
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(isLatched ? "已锁止" : "未锁止")
+        .accessibilityValue(isLatched ? latchedText : unlatchedText)
     }
 }
 
 /// H06 Hardened: once cancelled by dragging out, stays cancelled until touch lifts (never re-arms!).
-private struct SeekHoldKeyButton: View {
+private struct Direct3DSeekKeyZone: View {
     let title: String
-    let symbol: String
     let accessibilityHint: String
     let onShortTap: () -> Void
     let onLongPressStart: () -> Void
@@ -388,69 +477,82 @@ private struct SeekHoldKeyButton: View {
     @State private var holdTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-        }
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .foregroundStyle(previewActive ? .orange : .primary)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(.secondarySystemFill))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(previewActive ? Color.orange : Color.clear, lineWidth: 2)
-        )
-        .scaleEffect(isHolding ? 0.96 : 1.0)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    guard !gestureCancelled else { return }
-                    if !isHolding {
-                        isHolding = true
-                        previewActive = false
-                        holdTask?.cancel()
-                        holdTask = Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(350))
-                            guard !Task.isCancelled, isHolding, !gestureCancelled else { return }
-                            previewActive = true
-                            onLongPressStart()
-                        }
-                    } else if abs(value.translation.width) > 48 || abs(value.translation.height) > 48 {
-                        gestureCancelled = true
-                        holdTask?.cancel()
-                        if previewActive {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard !gestureCancelled else { return }
+                        if !isHolding {
+                            isHolding = true
                             previewActive = false
-                            onLongPressCancel()
+                            holdTask?.cancel()
+                            holdTask = Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(350))
+                                guard !Task.isCancelled, isHolding, !gestureCancelled else { return }
+                                previewActive = true
+                                onLongPressStart()
+                            }
+                        } else if abs(value.translation.width) > 48 || abs(value.translation.height) > 48 {
+                            gestureCancelled = true
+                            holdTask?.cancel()
+                            if previewActive {
+                                previewActive = false
+                                onLongPressCancel()
+                            }
+                            isHolding = false
+                        }
+                    }
+                    .onEnded { _ in
+                        holdTask?.cancel()
+                        if !gestureCancelled {
+                            if previewActive {
+                                previewActive = false
+                                onLongPressEnd()
+                            } else if isHolding {
+                                onShortTap()
+                            }
                         }
                         isHolding = false
+                        gestureCancelled = false
                     }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(title)
+            .accessibilityHint(accessibilityHint)
+            .accessibilityAction {
+                onShortTap()
+            }
+    }
+}
+
+private struct FoldableSimulatorBar: View {
+    @ObservedObject var controller: PlayerController
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(controller.language == .en ? controller.foldablePosture.displayTitleEN : controller.foldablePosture.displayTitleZH)
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(Int(controller.foldAngleDegrees))°")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+                Button("Tent") {
+                    controller.setTentMode(controller.foldablePosture != .tent)
                 }
-                .onEnded { _ in
-                    holdTask?.cancel()
-                    if !gestureCancelled {
-                        if previewActive {
-                            previewActive = false
-                            onLongPressEnd()
-                        } else if isHolding {
-                            onShortTap()
-                        }
-                    }
-                    isHolding = false
-                    gestureCancelled = false
-                }
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(title)
-        .accessibilityHint(accessibilityHint)
-        .accessibilityAction {
-            onShortTap()
+                .font(.caption2.bold())
+                .buttonStyle(.bordered)
+                .tint(.orange)
+            }
+            Slider(value: $controller.foldAngleDegrees, in: 0...180, step: 1)
+                .tint(.orange)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -507,7 +609,12 @@ private struct InteractiveDeckMetalView: UIViewRepresentable {
                       let commands = renderer.queue.makeCommandBuffer() else { return }
                 if let key = controller.labelCacheKey {
                     let accent = hexToRGB(controller.activeTape?.accentHex ?? "#E85D2A")
-                    renderer.updateLabelIfNeeded(key: key, accentRGB: accent, artwork: controller.activeCoverImage)
+                    renderer.updateLabelIfNeeded(
+                        key: key,
+                        artist: controller.activeTape?.artist ?? "",
+                        accentRGB: accent,
+                        artwork: controller.activeCoverImage
+                    )
                 }
                 if renderer.draw(
                     commandBuffer: commands,
@@ -519,7 +626,6 @@ private struct InteractiveDeckMetalView: UIViewRepresentable {
                     commands.present(drawable)
                     commands.commit()
                 }
-                // Auto-pause Metal loop as soon as animations settle so idle CPU/GPU is 0%
                 let shouldRun = controller.needsContinuousRendering
                 if view.isPaused == shouldRun {
                     view.isPaused = !shouldRun
