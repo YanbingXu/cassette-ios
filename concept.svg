@@ -1,0 +1,279 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="990" viewBox="0 0 1320 990" font-family="Helvetica Neue, PingFang SC, sans-serif">
+<title>随身听直板 iPhone 概念图，依次为选带、入仓待机和播放</title>
+<defs>
+<linearGradient id="al">
+<stop stop-color="#9c9f9c"/>
+<stop offset=".18" stop-color="#e7e6de"/>
+<stop offset=".54" stop-color="#c4c7c3"/>
+<stop offset=".92" stop-color="#efede5"/>
+<stop offset="1" stop-color="#a1a6a5"/>
+</linearGradient>
+<linearGradient id="key" x2="0%" y2="100%">
+<stop stop-color="#eceee9"/>
+<stop offset="1" stop-color="#999f9a"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="1320" height="990" rx="0" fill="#f5f1e8"/>
+<text x="60" y="54" font-size="16" fill="#56635e" font-weight="600">STUDY   01     /     iOS    +    METAL                                          CONCEPT     •     0.1</text>
+<text x="58" y="112" font-size="42" fill="#191f20" font-weight="700">把一张专辑，放进随身听。</text>
+<text x="939" y="106" font-size="19" fill="#292e2b" font-weight="500">直板 iPhone  /  静态概念示意</text>
+<g transform="translate(60,160)">
+<rect x="0" y="0" width="340" height="644" rx="43" fill="#101518"/>
+<rect x="8" y="8" width="324" height="628" rx="36" fill="#263032"/>
+<rect x="121" y="19" width="98" height="24" rx="14" fill="#0e1214"/>
+<text x="28" y="85" font-size="24" fill="#f5f1e8" font-weight="700">我的磁带</text>
+<text x="257" y="83" font-size="15" fill="#ff9664" font-weight="500">＋ 导入</text>
+<g transform="translate(50,110)">
+<rect x="0" y="3" width="240" height="144" rx="10" fill="#090d0f"/>
+<rect x="0" y="0" width="240" height="141" rx="10" fill="#383e40"/>
+<rect x="8" y="8" width="224" height="111" rx="6" fill="#f56028"/>
+<rect x="15" y="15" width="210" height="23" rx="3" fill="#f5f1e8"/>
+<text x="22" y="32" font-size="14" fill="#191f20" font-weight="700">01    NIGHT TRAIN</text>
+<rect x="28" y="43" width="184" height="73" rx="20" fill="#191f20"/>
+<circle cx="74" cy="79" r="34" fill="#593f30"/>
+<circle cx="74" cy="79" r="18" fill="#aaa695"/>
+<circle cx="74" cy="79" r="14" fill="#191f20"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 74 79)"/>
+<circle cx="166" cy="79" r="24" fill="#593f30"/>
+<circle cx="166" cy="79" r="18" fill="#aaa695"/>
+<circle cx="166" cy="79" r="14" fill="#191f20"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 166 79)"/>
+<rect x="102" y="73" width="36" height="12" rx="5" fill="#948268"/>
+<text x="88" y="134" font-size="10" fill="#f5f1e8" font-weight="700">STEREO   60</text>
+</g>
+<g transform="translate(50,275)">
+<rect x="0" y="3" width="240" height="144" rx="10" fill="#090d0f"/>
+<rect x="0" y="0" width="240" height="141" rx="10" fill="#383e40"/>
+<rect x="8" y="8" width="224" height="111" rx="6" fill="#88b8c7"/>
+<rect x="15" y="15" width="210" height="23" rx="3" fill="#f5f1e8"/>
+<text x="22" y="32" font-size="14" fill="#191f20" font-weight="700">02    BLUE HOUR</text>
+<rect x="28" y="43" width="184" height="73" rx="20" fill="#191f20"/>
+<circle cx="74" cy="79" r="34" fill="#593f30"/>
+<circle cx="74" cy="79" r="18" fill="#aaa695"/>
+<circle cx="74" cy="79" r="14" fill="#191f20"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 74 79)"/>
+<circle cx="166" cy="79" r="24" fill="#593f30"/>
+<circle cx="166" cy="79" r="18" fill="#aaa695"/>
+<circle cx="166" cy="79" r="14" fill="#191f20"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 166 79)"/>
+<rect x="102" y="73" width="36" height="12" rx="5" fill="#948268"/>
+<text x="88" y="134" font-size="10" fill="#f5f1e8" font-weight="700">STEREO   60</text>
+</g>
+<g transform="translate(50,440)">
+<rect x="0" y="3" width="240" height="144" rx="10" fill="#090d0f"/>
+<rect x="0" y="0" width="240" height="141" rx="10" fill="#383e40"/>
+<rect x="8" y="8" width="224" height="111" rx="6" fill="#d3b570"/>
+<rect x="15" y="15" width="210" height="23" rx="3" fill="#f5f1e8"/>
+<text x="22" y="32" font-size="14" fill="#191f20" font-weight="700">03    LONG WAVES</text>
+<rect x="28" y="43" width="184" height="73" rx="20" fill="#191f20"/>
+<circle cx="74" cy="79" r="34" fill="#593f30"/>
+<circle cx="74" cy="79" r="18" fill="#aaa695"/>
+<circle cx="74" cy="79" r="14" fill="#191f20"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 74 79)"/>
+<circle cx="166" cy="79" r="24" fill="#593f30"/>
+<circle cx="166" cy="79" r="18" fill="#aaa695"/>
+<circle cx="166" cy="79" r="14" fill="#191f20"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 166 79)"/>
+<rect x="102" y="73" width="36" height="12" rx="5" fill="#948268"/>
+<text x="88" y="134" font-size="10" fill="#f5f1e8" font-weight="700">STEREO   60</text>
+</g>
+<text x="64" y="615" font-size="16" fill="#f5f1e8" font-weight="500">点按一盘磁带，放入随身听</text>
+<text x="0" y="697" font-size="26" fill="#191f20" font-weight="700">01    选带</text>
+<text x="0" y="733" font-size="18" fill="#292e2b" font-weight="500">导入本地专辑，轻点封面选带。</text>
+<text x="0" y="764" font-size="17" fill="#56635e" font-weight="500">没有文件时可先试听示例带。</text>
+</g>
+<g transform="translate(490,160)">
+<rect x="0" y="0" width="340" height="644" rx="43" fill="#101518"/>
+<rect x="8" y="8" width="324" height="628" rx="36" fill="url(#al)"/>
+<rect x="121" y="19" width="98" height="24" rx="14" fill="#0e1214"/>
+<text x="28" y="84" font-size="27" fill="#191f20" font-weight="800">T–01</text>
+<text x="188" y="82" font-size="12" fill="#191f20" font-weight="700">PORTABLE STEREO</text>
+<rect x="22" y="107" width="296" height="300" rx="17" fill="#434b4b"/>
+<rect x="24" y="109" width="292" height="294" rx="15" fill="url(#al)"/>
+<rect x="35" y="131" width="270" height="197" rx="13" fill="#15191a"/>
+<g transform="translate(50,155)">
+<rect x="0" y="3" width="240" height="144" rx="10" fill="#090d0f"/>
+<rect x="0" y="0" width="240" height="141" rx="10" fill="#383e40"/>
+<rect x="8" y="8" width="224" height="111" rx="6" fill="#f56028"/>
+<rect x="15" y="15" width="210" height="23" rx="3" fill="#f5f1e8"/>
+<text x="22" y="32" font-size="14" fill="#191f20" font-weight="700">01    NIGHT TRAIN</text>
+<rect x="28" y="43" width="184" height="73" rx="20" fill="#191f20"/>
+<circle cx="74" cy="79" r="34" fill="#593f30"/>
+<circle cx="74" cy="79" r="18" fill="#aaa695"/>
+<circle cx="74" cy="79" r="14" fill="#191f20"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 74 79)"/>
+<circle cx="166" cy="79" r="24" fill="#593f30"/>
+<circle cx="166" cy="79" r="18" fill="#aaa695"/>
+<circle cx="166" cy="79" r="14" fill="#191f20"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 166 79)"/>
+<rect x="102" y="73" width="36" height="12" rx="5" fill="#948268"/>
+<text x="88" y="134" font-size="10" fill="#f5f1e8" font-weight="700">STEREO   60</text>
+</g>
+<path d="M47 131 H143 L62 328 H35 V155 Z M167 131 H186 L105 328 H86 Z" fill="white" opacity=".12"/>
+<circle cx="50" cy="367" r="7" fill="#676b68"/>
+<text x="65" y="372" font-size="14" fill="#191f20" font-weight="700">READY</text>
+<rect x="171" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="180" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="189" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="198" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="207" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="216" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="225" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="234" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="243" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="252" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="261" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="270" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="279" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="288" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="23" y="427" width="294" height="68" rx="9" fill="#191f20"/>
+<text x="36" y="453" font-size="17" fill="#f5f1e8" font-weight="600">NIGHT TRAIN   /   06 曲</text>
+<text x="36" y="478" font-size="14" fill="#ffc69b" font-weight="500">已装带，按 ▶ 开始</text>
+<rect x="24" y="515" width="292" height="75" rx="7" fill="#191f20"/>
+<rect x="28" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<path transform="translate(41 532)" d="M18 0 V14 L9 7 Z M9 0 V14 L0 7 Z" fill="#292e2b"/>
+<text x="33" y="563" font-size="9" fill="#191f20" font-weight="700">REW</text>
+<rect x="76" y="519" width="44" height="66" rx="4" fill="#f56028"/>
+<text x="87" y="545" font-size="17" fill="#292e2b" font-weight="500">▶</text>
+<text x="81" y="563" font-size="9" fill="#191f20" font-weight="700">PLAY</text>
+<rect x="124" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<text x="135" y="545" font-size="17" fill="#292e2b" font-weight="500">Ⅱ</text>
+<text x="129" y="563" font-size="9" fill="#191f20" font-weight="700">PAUSE</text>
+<rect x="172" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<text x="183" y="545" font-size="17" fill="#292e2b" font-weight="500">■</text>
+<text x="177" y="563" font-size="9" fill="#191f20" font-weight="700">STOP</text>
+<rect x="220" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<path transform="translate(233 532)" d="M0 0 V14 L9 7 Z M9 0 V14 L18 7 Z" fill="#292e2b"/>
+<text x="225" y="563" font-size="9" fill="#191f20" font-weight="700">FWD</text>
+<rect x="268" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<text x="279" y="545" font-size="17" fill="#292e2b" font-weight="500">⏏</text>
+<text x="273" y="563" font-size="9" fill="#191f20" font-weight="700">EJECT</text>
+<text x="32" y="618" font-size="15" fill="#292e2b" font-weight="500">曲目</text>
+<text x="266" y="618" font-size="15" fill="#292e2b" font-weight="500">设置</text>
+<text x="0" y="697" font-size="26" fill="#191f20" font-weight="700">02    装带待机</text>
+<text x="0" y="733" font-size="18" fill="#292e2b" font-weight="500">仓门合上，等待用户按下播放。</text>
+<text x="0" y="764" font-size="17" fill="#56635e" font-weight="500">取消或失败时，始终可以退带。</text>
+</g>
+<g transform="translate(920,160)">
+<rect x="0" y="0" width="340" height="644" rx="43" fill="#101518"/>
+<rect x="8" y="8" width="324" height="628" rx="36" fill="url(#al)"/>
+<rect x="121" y="19" width="98" height="24" rx="14" fill="#0e1214"/>
+<text x="28" y="84" font-size="27" fill="#191f20" font-weight="800">T–01</text>
+<text x="188" y="82" font-size="12" fill="#191f20" font-weight="700">PORTABLE STEREO</text>
+<rect x="22" y="107" width="296" height="300" rx="17" fill="#434b4b"/>
+<rect x="24" y="109" width="292" height="294" rx="15" fill="url(#al)"/>
+<rect x="35" y="131" width="270" height="197" rx="13" fill="#15191a"/>
+<g transform="translate(50,155)">
+<rect x="0" y="3" width="240" height="144" rx="10" fill="#090d0f"/>
+<rect x="0" y="0" width="240" height="141" rx="10" fill="#383e40"/>
+<rect x="8" y="8" width="224" height="111" rx="6" fill="#f56028"/>
+<rect x="15" y="15" width="210" height="23" rx="3" fill="#f5f1e8"/>
+<text x="22" y="32" font-size="14" fill="#191f20" font-weight="700">01    NIGHT TRAIN</text>
+<rect x="28" y="43" width="184" height="73" rx="20" fill="#191f20"/>
+<circle cx="74" cy="79" r="34" fill="#593f30"/>
+<circle cx="74" cy="79" r="18" fill="#aaa695"/>
+<circle cx="74" cy="79" r="14" fill="#191f20"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 74 79)"/>
+<rect x="72" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 74 79)"/>
+<circle cx="166" cy="79" r="24" fill="#593f30"/>
+<circle cx="166" cy="79" r="18" fill="#aaa695"/>
+<circle cx="166" cy="79" r="14" fill="#191f20"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(0 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(60 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(120 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(180 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(240 166 79)"/>
+<rect x="164" y="65" width="4" height="5" fill="#eee5ce" transform="rotate(300 166 79)"/>
+<rect x="102" y="73" width="36" height="12" rx="5" fill="#948268"/>
+<text x="88" y="134" font-size="10" fill="#f5f1e8" font-weight="700">STEREO   60</text>
+</g>
+<path d="M47 131 H143 L62 328 H35 V155 Z M167 131 H186 L105 328 H86 Z" fill="white" opacity=".12"/>
+<circle cx="50" cy="367" r="7" fill="#f56028"/>
+<text x="65" y="372" font-size="14" fill="#191f20" font-weight="700">PLAY</text>
+<rect x="171" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="180" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="189" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="198" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="207" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="216" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="225" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="234" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="243" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="252" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="261" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="270" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="279" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="288" y="350" width="4" height="33" rx="2" fill="#515655"/>
+<rect x="23" y="427" width="294" height="68" rx="9" fill="#191f20"/>
+<text x="36" y="453" font-size="17" fill="#f5f1e8" font-weight="600">01     Departure</text>
+<text x="36" y="478" font-size="14" fill="#ffc69b" font-weight="500">02:18     /     26:40</text>
+<rect x="24" y="515" width="292" height="75" rx="7" fill="#191f20"/>
+<rect x="28" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<path transform="translate(41 532)" d="M18 0 V14 L9 7 Z M9 0 V14 L0 7 Z" fill="#292e2b"/>
+<text x="33" y="563" font-size="9" fill="#191f20" font-weight="700">REW</text>
+<rect x="76" y="530" width="44" height="55" rx="4" fill="#f56028"/>
+<text x="87" y="556" font-size="17" fill="#292e2b" font-weight="500">▶</text>
+<text x="81" y="574" font-size="9" fill="#191f20" font-weight="700">PLAY</text>
+<rect x="124" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<text x="135" y="545" font-size="17" fill="#292e2b" font-weight="500">Ⅱ</text>
+<text x="129" y="563" font-size="9" fill="#191f20" font-weight="700">PAUSE</text>
+<rect x="172" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<text x="183" y="545" font-size="17" fill="#292e2b" font-weight="500">■</text>
+<text x="177" y="563" font-size="9" fill="#191f20" font-weight="700">STOP</text>
+<rect x="220" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<path transform="translate(233 532)" d="M0 0 V14 L9 7 Z M9 0 V14 L18 7 Z" fill="#292e2b"/>
+<text x="225" y="563" font-size="9" fill="#191f20" font-weight="700">FWD</text>
+<rect x="268" y="519" width="44" height="66" rx="4" fill="url(#key)"/>
+<text x="279" y="545" font-size="17" fill="#292e2b" font-weight="500">⏏</text>
+<text x="273" y="563" font-size="9" fill="#191f20" font-weight="700">EJECT</text>
+<text x="32" y="618" font-size="15" fill="#292e2b" font-weight="500">曲目</text>
+<text x="266" y="618" font-size="15" fill="#292e2b" font-weight="500">设置</text>
+<text x="0" y="697" font-size="26" fill="#191f20" font-weight="700">03    播放</text>
+<text x="0" y="733" font-size="18" fill="#292e2b" font-weight="500">键帽锁止，卷轴随音乐旋转。</text>
+<text x="0" y="764" font-size="17" fill="#56635e" font-weight="500">暂停保留位置，退带回到带架。</text>
+</g>
+</svg>
