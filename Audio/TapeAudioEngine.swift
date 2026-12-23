@@ -521,6 +521,16 @@ final class TapeAudioEngine {
     }
     #endif
 
+    /// nonisolated factory so AVAudioSourceNode's ObjC render block does NOT inherit @MainActor
+    /// isolation (CoreAudio invokes it on the real-time AURemoteIO::IOThread under Swift 6).
+    private nonisolated static func makeSourceNode(format: AVAudioFormat, core: DSPPlaybackCore) -> AVAudioSourceNode {
+        AVAudioSourceNode(format: format) { _, timestamp, frameCount, audioBufferList in
+            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            let hostTime = (timestamp.pointee.mFlags.contains(.hostTimeValid)) ? timestamp.pointee.mHostTime : mach_absolute_time()
+            return core.render(frameCount: Int(frameCount), outputBuffers: abl, hostTime: hostTime)
+        }
+    }
+
     private func ensureSourceNode(sampleRate: Double) throws {
         if sourceNode != nil && abs(connectedSampleRate - sampleRate) < 1.0 {
             return
@@ -534,12 +544,7 @@ final class TapeAudioEngine {
         guard let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else {
             throw EngineError.invalidTrack
         }
-        let core = dspCore
-        let node = AVAudioSourceNode(format: stereoFormat) { _, timestamp, frameCount, audioBufferList in
-            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
-            let hostTime = (timestamp.pointee.mFlags.contains(.hostTimeValid)) ? timestamp.pointee.mHostTime : mach_absolute_time()
-            return core.render(frameCount: Int(frameCount), outputBuffers: abl, hostTime: hostTime)
-        }
+        let node = Self.makeSourceNode(format: stereoFormat, core: dspCore)
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: stereoFormat)
         sourceNode = node
@@ -654,35 +659,43 @@ final class TapeAudioEngine {
 
         let remote = MPRemoteCommandCenter.shared()
         remote.playCommand.isEnabled = true
-        remote.playCommand.addTarget { [weak self] _ in
+        Self.registerRemoteTarget(remote.playCommand) { [weak self] in
             Task { @MainActor in self?.onRemotePlay?() }
-            return .success
         }
         remote.pauseCommand.isEnabled = true
-        remote.pauseCommand.addTarget { [weak self] _ in
+        Self.registerRemoteTarget(remote.pauseCommand) { [weak self] in
             Task { @MainActor in self?.onRemotePause?() }
-            return .success
         }
         remote.togglePlayPauseCommand.isEnabled = true
-        remote.togglePlayPauseCommand.addTarget { [weak self] _ in
+        Self.registerRemoteTarget(remote.togglePlayPauseCommand) { [weak self] in
             Task { @MainActor in self?.onRemoteTogglePlayPause?() }
-            return .success
         }
         remote.stopCommand.isEnabled = true
-        remote.stopCommand.addTarget { [weak self] _ in
+        Self.registerRemoteTarget(remote.stopCommand) { [weak self] in
             Task { @MainActor in self?.onRemoteStop?() }
-            return .success
         }
-        remote.nextTrackCommand.addTarget { [weak self] _ in
+        Self.registerRemoteTarget(remote.nextTrackCommand) { [weak self] in
             Task { @MainActor in self?.onRemoteNextTrack?() }
-            return .success
         }
-        remote.previousTrackCommand.addTarget { [weak self] _ in
+        Self.registerRemoteTarget(remote.previousTrackCommand) { [weak self] in
             Task { @MainActor in self?.onRemotePreviousTrack?() }
-            return .success
         }
         #endif
     }
+
+    #if os(iOS)
+    /// nonisolated helper so MPRemoteCommand's ObjC target block does NOT inherit @MainActor
+    /// isolation if MediaRemote dispatches on a background queue under Swift 6.
+    private nonisolated static func registerRemoteTarget(
+        _ command: MPRemoteCommand,
+        action: @escaping @Sendable () -> Void
+    ) {
+        command.addTarget { _ in
+            action()
+            return .success
+        }
+    }
+    #endif
 
     enum EngineError: Error, LocalizedError {
         case invalidAudioFile(String)

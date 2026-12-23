@@ -75,6 +75,90 @@ struct AudioChecks {
         guard first.generation < seek.generation, seek.generation < next.generation,
               first.sampleRate == 48_000, next.sampleRate == 44_100 else { throw TestFailure("node was not reanchored") }
         print("PASS seek and explicit track change rebuilt anchors at distinct rates")
+
+        // Verify production TapeAudioEngine (AVAudioSourceNode + live stereo TapeDSP)
+        // rendered from a NON-MainActor background thread to catch any Swift 6 isolation traps!
+        try verifyProductionTapeAudioEngine(in: directory)
+    }
+
+    static func verifyProductionTapeAudioEngine(in directory: URL) throws {
+        let tapeEngine = TapeAudioEngine()
+        let demoTracks = try TapeAudioEngine.ensureBuiltInDemoTracks(in: directory.appendingPathComponent("demo", isDirectory: true))
+        let urls = demoTracks.map { directory.appendingPathComponent("demo", isDirectory: true).appendingPathComponent($0.fileName) }
+        _ = try tapeEngine.prepare(urls: urls)
+
+        let stereoFmt = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        let quantum: AVAudioFrameCount = 512
+        try tapeEngine.engine.enableManualRenderingMode(.offline, format: stereoFmt, maximumFrameCount: quantum)
+
+        let ticket = Deck.Ticket(load: 1, command: 1)
+        try tapeEngine.start(ticket: ticket, track: 0, at: 0)
+
+        // Render on a background DispatchQueue to mirror CoreAudio's AURemoteIO::IOThread!
+        final class RenderBox: @unchecked Sendable {
+            let engine: AVAudioEngine
+            let format: AVAudioFormat
+            var samplesL: [Float] = []
+            var samplesR: [Float] = []
+            var error: Error?
+            init(engine: AVAudioEngine, format: AVAudioFormat) {
+                self.engine = engine
+                self.format = format
+            }
+        }
+
+        func renderOffMainThread(frames: Int) throws -> ([Float], [Float]) {
+            let box = RenderBox(engine: tapeEngine.engine, format: stereoFmt)
+            let sem = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { sem.signal() }
+                let buf = AVAudioPCMBuffer(pcmFormat: box.format, frameCapacity: quantum)!
+                var remaining = frames
+                while remaining > 0 {
+                    let n = AVAudioFrameCount(min(Int(quantum), remaining))
+                    do {
+                        let status = try box.engine.renderOffline(n, to: buf)
+                        guard status == .success, buf.frameLength > 0, let ch = buf.floatChannelData else {
+                            box.error = TestFailure("TapeAudioEngine offline render failed: \(status.rawValue)")
+                            return
+                        }
+                        box.samplesL.append(contentsOf: UnsafeBufferPointer(start: ch[0], count: Int(buf.frameLength)))
+                        box.samplesR.append(contentsOf: UnsafeBufferPointer(start: ch[1], count: Int(buf.frameLength)))
+                        remaining -= Int(buf.frameLength)
+                    } catch {
+                        box.error = error
+                        return
+                    }
+                }
+            }
+            sem.wait()
+            if let err = box.error { throw err }
+            return (box.samplesL, box.samplesR)
+        }
+
+        // Mode 1: All-Off
+        tapeEngine.dspCore.dspParameters = TapeDSPProcessor.Parameters(dspEnabled: false, staticNoiseEnabled: false)
+        let (dryL, dryR) = try renderOffMainThread(frames: 4096)
+        guard dryL.contains(where: { abs($0) > 0.01 }) && dryR.contains(where: { abs($0) > 0.01 }) else {
+            throw TestFailure("TapeAudioEngine rendered silence in dry mode")
+        }
+
+        // Mode 2: DSP-On + Static-Noise-On (rewind to 0 for direct comparison)
+        try tapeEngine.start(ticket: Deck.Ticket(load: 1, command: 2), track: 0, at: 0)
+        tapeEngine.dspCore.dspParameters = TapeDSPProcessor.Parameters(dspEnabled: true, staticNoiseEnabled: true)
+        let (wetL, wetR) = try renderOffMainThread(frames: 4096)
+        var diffSum = 0.0
+        for i in 0..<4096 {
+            guard wetL[i].isFinite && abs(wetL[i]) <= 0.99 && wetR[i].isFinite && abs(wetR[i]) <= 0.99 else {
+                throw TestFailure("TapeAudioEngine wet output non-finite or clipped")
+            }
+            diffSum += abs(Double(wetL[i] - dryL[i]))
+        }
+        guard diffSum / 4096.0 > 0.005 else {
+            throw TestFailure("Live TapeDSP did not audibly transform TapeAudioEngine output")
+        }
+        tapeEngine.halt()
+        print(String(format: "PASS TapeAudioEngine off-MainActor AVAudioSourceNode render + live stereo TapeDSP (meanDiff=%.4f)", diffSum / 4096.0))
     }
 
     struct TestFailure: Error {
