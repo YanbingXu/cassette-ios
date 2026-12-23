@@ -1,0 +1,6 @@
+GPU Apple M4 Pro, BGRA8 sRGB 950 × 1050, MSAA 4x, suite=v1-themes
+Captured t01-silver.png theme=0 yaw=0.0 window=true
+Captured b02-blue-silver.png theme=1 yaw=0.0 window=true
+Captured c03-transparent.png theme=2 yaw=0.0 window=true
+CHECK theme_diff_t01_b02=25.380 theme_diff_t01_c03=31.553
+PASS V1-M1 P02 three themes with IBL, gears, head assembly, and dynamic label texture

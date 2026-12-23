@@ -1,0 +1,9 @@
+PASS track=1 gen=1 nodeRate=48000.0 nodeSample=15360 nodeMedia=0.32 outputMedia=0.32 host=14280516387116 markerOutputFrame=6004
+OBSERVE node minus output = 0.0 ms (manual rendering)
+PASS Stop gen=2 frozen=0.32, 4800 silent frames
+PASS track=1 gen=3 nodeRate=48000.0 nodeSample=15360 nodeMedia=0.8200000000000001 outputMedia=0.8200000000000001 host=14280516427228 markerOutputFrame=6004
+OBSERVE node minus output = 0.0 ms (manual rendering)
+PASS track=2 gen=4 nodeRate=44100.0 nodeSample=16998 nodeMedia=0.3854421768707483 outputMedia=0.32 host=14280516458741 markerOutputFrame=6021
+OBSERVE node minus output = 65.44217687074827 ms (manual rendering)
+PASS seek and explicit track change rebuilt anchors at distinct rates
+exit=0

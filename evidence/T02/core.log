@@ -1,0 +1,5 @@
+Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-1700.6.4.2)
+Target: arm64-apple-macosx15.0
+PASS core state: both load orderings, failure/retry, Stop/Eject races, duplicate callbacks, replay
+PASS media anchor and reels: 30/60/120 Hz + 200 ms stall, max angular error 1.3431943557407067e-08 rad
+exit=0

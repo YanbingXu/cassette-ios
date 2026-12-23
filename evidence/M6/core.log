@@ -1,0 +1,9 @@
+swift-driver version: 1.127.15 Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-1700.6.4.2)
+Target: arm64-apple-macosx15.0
+PASS T02 core state: both load orderings, failure/retry, Stop/Eject races, duplicate callbacks, replay
+PASS T02 media anchor and reels: 30/60/120 Hz + 200 ms stall, max angular error 1.3431943557407067e-08 rad
+PASS T06 mechanics: reparent maxCornerJump=1.3486991e-06 mm, one-shot latch & door choreography verified
+PASS T07 20-cycle load->play->stop->eject regression: zero cross-talk, zero duplicate latch
+PASS T11 six-key transport, prefix-sum cross-track seek, 8x preview, and interruption priority
+PASS T09/T10 library store: staging crash-recovery, duplicate names, rename, independent resume, safe delete
+ALL CORE/MECHANICS/PERSISTENCE CHECKS PASSED

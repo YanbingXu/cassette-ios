@@ -1,0 +1,50 @@
+=== XCODE ===
+Xcode 26.3
+Build version 17C529
+=== SDKS ===
+DriverKit SDKs:
+	DriverKit 25.2                	-sdk driverkit25.2
+
+iOS SDKs:
+	iOS 26.2                      	-sdk iphoneos26.2
+
+iOS Simulator SDKs:
+	Simulator - iOS 26.2          	-sdk iphonesimulator26.2
+
+macOS SDKs:
+	macOS 26.2                    	-sdk macosx26.2
+	macOS 26.2                    	-sdk macosx26.2
+
+tvOS SDKs:
+	tvOS 26.2                     	-sdk appletvos26.2
+
+tvOS Simulator SDKs:
+	Simulator - tvOS 26.2         	-sdk appletvsimulator26.2
+
+visionOS SDKs:
+	visionOS 26.2                 	-sdk xros26.2
+
+visionOS Simulator SDKs:
+	Simulator - visionOS 26.2     	-sdk xrsimulator26.2
+
+watchOS SDKs:
+	watchOS 26.2                  	-sdk watchos26.2
+
+watchOS Simulator SDKs:
+	Simulator - watchOS 26.2      	-sdk watchsimulator26.2
+
+=== SIMULATORS ===
+== Devices ==
+-- iOS 26.2 --
+    iPhone 17 Pro (F3A55D29-1AE1-47A9-8D5A-153B5F8153CE) (Shutdown) 
+    iPhone 17 Pro Max (0645997A-2EB4-4E6C-AE27-77E6FF4543C5) (Shutdown) 
+    iPhone Air (9BAEB11B-10E0-4D00-9FB2-B6AC0039C61A) (Shutdown) 
+    iPhone 17 (6F12DC53-38D9-4C5D-BD6D-BA2C49ED0501) (Shutdown) 
+    iPhone 16e (7E26DE42-B0B3-4F93-928C-42DBBA0A2FF2) (Shutdown) 
+    Cassette iPhone 13 (5613250B-99C9-4AC5-AA9A-05E8DDB38964) (Shutdown) 
+    iPad Pro 13-inch (M5) (1EAFD1D3-A245-474F-AC1B-965F4623117D) (Shutdown) 
+    iPad Pro 11-inch (M5) (98BEBF87-04F7-4975-BF99-A22F53885BAA) (Shutdown) 
+    iPad mini (A17 Pro) (F13ED054-8D77-4D53-A315-F43E9DC32C45) (Shutdown) 
+    iPad (A16) (18677ED5-7FCE-4401-96E4-CEC970E8A046) (Shutdown) 
+    iPad Air 13-inch (M3) (435F4787-0A61-4F53-9692-9504D32DC833) (Shutdown) 
+    iPad Air 11-inch (M3) (0025CA91-BC30-4336-A772-2DD801F225CF) (Shutdown) 
