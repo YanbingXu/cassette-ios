@@ -16,6 +16,7 @@ final class MaterialRenderer {
         let artworkVersion: Int
         let theme: ChassisTheme
         let title: String
+        var sideLabel: String = "SIDE A"
     }
 
     struct RibbonVertex {
@@ -48,6 +49,7 @@ final class MaterialRenderer {
         var cassetteOffsetY: Float = 0
         var cassetteOffsetZ: Float = 0
         var cassettePitch: Float = 0
+        var cassetteFlipYaw: Float = 0
         var cassetteVisible: Bool = true
         var supplyRadiusScale: Float = 1.0
         var takeUpRadiusScale: Float = 1.0
@@ -169,7 +171,7 @@ final class MaterialRenderer {
         glassDepth = transparentDepth
 
         markings = try Self.makeMarkings(device, layout: layout, tapeTitle: tapeTitle, theme: .t01Silver)
-        labelTexture = try Self.makeLabelTexture(device, title: tapeTitle, artist: "TAPE LAB", accentRGB: (0.85, 0.34, 0.14), artwork: nil)
+        labelTexture = try Self.makeLabelTexture(device, title: tapeTitle, artist: "TAPE LAB", accentRGB: (0.85, 0.34, 0.14), artwork: nil, sideLabel: "SIDE A")
         (envSpec, envDiff) = try Self.makeStudioIBLTextures(device)
         brdfLUT = try Self.makeBRDFLUT(device)
     }
@@ -177,7 +179,7 @@ final class MaterialRenderer {
     /// Updates dynamic label / cover texture using full cache identity (H12).
     func updateLabelIfNeeded(key: LabelCacheKey, artist: String = "", accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) {
         guard key != labelCacheKey else { return }
-        if let tex = try? Self.makeLabelTexture(device, title: key.title, artist: artist, accentRGB: accentRGB, artwork: artwork) {
+        if let tex = try? Self.makeLabelTexture(device, title: key.title, artist: artist, accentRGB: accentRGB, artwork: artwork, sideLabel: key.sideLabel) {
             labelTexture = tex
             labelCacheKey = key
         }
@@ -238,7 +240,7 @@ final class MaterialRenderer {
             keyTravelA: SIMD4<Float>(k[0], k[1], k[2], k[3]),
             keyTravelB: SIMD4<Float>(k[4], k[5], state.cassetteVisible ? 1.0 : 0.0, state.exposure),
             extra: SIMD4<Float>(Float(state.theme.rawValue), state.headEngage, state.hasCoverArt ? 1.0 : 0.0, state.cassettePitch),
-            cameraPose: SIMD4<Float>(state.cassetteOffsetZ, sin(pitchRad), cos(pitchRad), 0),
+            cameraPose: SIMD4<Float>(state.cassetteOffsetZ, sin(pitchRad), cos(pitchRad), state.cassetteFlipYaw),
             driveAngles: SIMD4<Float>(drive.leftGearAngle, drive.idlerGearAngle, drive.rightGearAngle, drive.flywheelAngle),
             shellColor: SIMD4<Float>(shellRGB.x, shellRGB.y, shellRGB.z, 1.0)
         )
@@ -423,7 +425,7 @@ final class MaterialRenderer {
 
     // MARK: - Dynamic Cover & Cassette Label Texture (P03 / R05 1:1 Aspect)
 
-    private static func makeLabelTexture(_ device: MTLDevice, title: String, artist: String, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) throws -> MTLTexture {
+    private static func makeLabelTexture(_ device: MTLDevice, title: String, artist: String, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?, sideLabel: String = "SIDE A") throws -> MTLTexture {
         // Exact 5.565:1 aspect matching 59 x 10.6 mm cassette label so square album art has ZERO horizontal distortion!
         let w = 640, h = 115
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: w, height: h, mipmapped: false)
@@ -441,7 +443,20 @@ final class MaterialRenderer {
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: 22))
         // Subtle ruled cassette label lines
         ctx.setFillColor(red: 0.14, green: 0.16, blue: 0.19, alpha: 0.12)
-        ctx.fill(CGRect(x: 120.0, y: 46.0, width: Double(w - 140), height: 1.5))
+        ctx.fill(CGRect(x: 120.0, y: 46.0, width: Double(w - 190), height: 1.5))
+
+        // Crisp Side A / Side B vintage square stamp on right edge
+        let sideLetter = sideLabel.contains("B") ? "B" : "A"
+        let badgeRect = CGRect(x: w - 58, y: 40, width: 42, height: 42)
+        ctx.setFillColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1)
+        ctx.fill(badgeRect)
+        let badgeFont = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 26, nil)
+        let badgeAttr = NSAttributedString(string: sideLetter, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): badgeFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0.95, green: 0.92, blue: 0.85, alpha: 1)
+        ])
+        ctx.textPosition = CGPoint(x: CGFloat(w - 46), y: 52)
+        CTLineDraw(CTLineCreateWithAttributedString(badgeAttr), ctx)
 
         var textX: CGFloat = 20
         if let artwork {
@@ -454,14 +469,14 @@ final class MaterialRenderer {
         }
 
         let titleFont = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 26, nil)
-        let titleAttr = NSAttributedString(string: String(title.prefix(24)), attributes: [
+        let titleAttr = NSAttributedString(string: String(title.prefix(22)), attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): titleFont,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 1)
         ])
         ctx.textPosition = CGPoint(x: textX, y: 58)
         CTLineDraw(CTLineCreateWithAttributedString(titleAttr), ctx)
 
-        let sub = artist.isEmpty ? "SIDE A · CrO2 60" : "\(artist.prefix(20)) · SIDE A"
+        let sub = artist.isEmpty ? "\(sideLabel) · CrO2 60" : "\(artist.prefix(18)) · \(sideLabel)"
         let subFont = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 15, nil)
         let subAttr = NSAttributedString(string: sub, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): subFont,

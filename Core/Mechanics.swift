@@ -76,6 +76,7 @@ struct DeckMechanics {
         case absent
         case inserting(elapsed: Double, loadInstance: UInt64)
         case seated(loadInstance: UInt64)
+        case flipping(elapsed: Double, loadInstance: UInt64, apexEmitted: Bool)
         case ejecting(elapsed: Double)
     }
 
@@ -84,6 +85,7 @@ struct DeckMechanics {
     static let closeDuration: Double = 0.24
     static let insertDuration: Double = 0.28
     static let ejectDuration: Double = 0.26
+    static let flipDuration: Double = 0.62
     static let kDown: Double = 38.0
     static let kUp: Double = 26.0
     static let latchThreshold: Float = 0.68
@@ -95,6 +97,7 @@ struct DeckMechanics {
     private(set) var cassetteOffsetY: Float = 56
     private(set) var cassetteOffsetZ: Float = 0
     private(set) var cassettePitch: Float = 0
+    private(set) var cassetteFlipYaw: Float = 0
     private(set) var cassetteVisible: Bool = false
 
     // Per-key continuous travel [0..1], latched target, and momentary bounce timer
@@ -103,11 +106,13 @@ struct DeckMechanics {
     private var keyMomentaryRemaining: [Double] = Array(repeating: 0, count: 6)
     private var keyCrossedLatch: [Bool] = Array(repeating: false, count: 6)
     private(set) var pendingDoorClosedLoad: UInt64?
+    private var pendingFlipApex: Bool = false
 
     var isAnimating: Bool {
         if case .opening = doorMotion { return true }
         if case .closing = doorMotion { return true }
         if case .inserting = cassetteMotion { return true }
+        if case .flipping = cassetteMotion { return true }
         if case .ejecting = cassetteMotion { return true }
         for i in 0..<6 {
             let target: Float = (keyLatched[i] || keyMomentaryRemaining[i] > 0) ? 1.0 : 0.0
@@ -135,6 +140,34 @@ struct DeckMechanics {
         cassetteOffsetZ = 18
         cassettePitch = -0.26
         return [.doorOpen]
+    }
+
+    /// G02: 180-degree Side A <-> Side B physical flip ritual (door opens -> cassette rises & spins -> seats -> door closes).
+    mutating func beginFlipSide(loadInstance: UInt64, skipAnimations: Bool) -> [MechanicalEvent] {
+        var events = releaseAllKeys()
+        pendingFlipApex = false
+        cassetteVisible = true
+        if skipAnimations {
+            doorMotion = .closed
+            doorAngle = 0
+            cassetteMotion = .seated(loadInstance: loadInstance)
+            cassetteOffsetY = 0
+            cassetteOffsetZ = 0
+            cassettePitch = 0
+            cassetteFlipYaw = 0
+            pendingFlipApex = true
+            events.append(.cassetteSeated)
+            return events
+        }
+        doorMotion = .opening(elapsed: 0)
+        cassetteMotion = .flipping(elapsed: 0, loadInstance: loadInstance, apexEmitted: false)
+        events.append(.doorOpen)
+        return events
+    }
+
+    mutating func takeFlipApex() -> Bool {
+        defer { pendingFlipApex = false }
+        return pendingFlipApex
     }
 
     mutating func beginEject(skipAnimations: Bool) -> [MechanicalEvent] {
@@ -262,7 +295,38 @@ struct DeckMechanics {
             cassetteOffsetY = 0
             cassetteOffsetZ = 0
             cassettePitch = 0
+            cassetteFlipYaw = 0
             cassetteVisible = true
+        case .flipping(let elapsed, let loadInstance, var apexEmitted):
+            if doorAngle >= Self.openAngle * 0.55 || doorMotion == .open {
+                let next = elapsed + dt
+                let t = min(next / Self.flipDuration, 1.0)
+                let arc = sin(t * .pi)
+                cassetteOffsetY = Float(28.0 * arc)
+                cassetteOffsetZ = Float(22.0 * arc)
+                cassettePitch = Float(-0.18 * arc)
+                // Rotate 0 -> +pi/2 in first half, swap label at apex (t >= 0.5), then -pi/2 -> 0 in second half so label faces front upright!
+                if t < 0.5 {
+                    cassetteFlipYaw = Float((t / 0.5) * (.pi * 0.5))
+                } else {
+                    if !apexEmitted {
+                        apexEmitted = true
+                        pendingFlipApex = true
+                    }
+                    cassetteFlipYaw = Float(-(.pi * 0.5) * (1.0 - (t - 0.5) / 0.5))
+                }
+                if t >= 1.0 {
+                    cassetteOffsetY = 0
+                    cassetteOffsetZ = 0
+                    cassettePitch = 0
+                    cassetteFlipYaw = 0
+                    cassetteMotion = .seated(loadInstance: loadInstance)
+                    doorMotion = .closing(elapsed: 0, loadInstance: nil)
+                    events.append(.cassetteSeated)
+                } else {
+                    cassetteMotion = .flipping(elapsed: next, loadInstance: loadInstance, apexEmitted: apexEmitted)
+                }
+            }
         case .ejecting(let elapsed):
             if doorAngle >= Self.openAngle * 0.55 || doorMotion == .open {
                 let next = elapsed + dt

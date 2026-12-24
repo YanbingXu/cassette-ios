@@ -74,6 +74,12 @@ static float3 rotateX(float3 v, float angle) {
     return float3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
 }
 
+static float3 rotateY(float3 v, float angle) {
+    float c = cos(angle);
+    float s = sin(angle);
+    return float3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+
 static float3 rotateZ(float3 v, float angle) {
     float c = cos(angle);
     float s = sin(angle);
@@ -165,11 +171,16 @@ vertex PanelVarying materialStudyVertex(
         pos.y += u.extra.y * 2.6;
     }
 
-    // V04: Full 6DoF cassette insertion/ejection (Y travel + Z arc + X pitch tilt!)
+    // V04 / G02: Full 6DoF cassette insertion/ejection + 180-deg Y-axis Side A/B flip!
     if (isCassette) {
+        float flipYaw = u.cameraPose.w;
         float pitch = u.extra.w;
+        float3 pivot = float3(0.0, 15.2, 6.0);
+        if (abs(flipYaw) > 0.0001) {
+            pos = pivot + rotateY(pos - pivot, flipYaw);
+            nrm = rotateY(nrm, flipYaw);
+        }
         if (abs(pitch) > 0.0001) {
-            float3 pivot = float3(0.0, 15.2, 6.0);
             pos = pivot + rotateX(pos - pivot, pitch);
             nrm = rotateX(nrm, pitch);
         }
@@ -257,7 +268,16 @@ static float3 F_Schlick(float3 f0, float VoH) {
 static float edgeShadow(float2 point, float2 halfSize, float radius) {
     float2 corner = abs(point) - halfSize + radius;
     float distance = length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.0) - radius;
-    return 1.0 - 0.24 * exp(-0.28 * max(distance, 0.0));
+    return 1.0 - 0.34 * exp(-0.24 * max(distance, 0.0));
+}
+
+static float screwAO(float2 p) {
+    float2 c1 = p - float2(-45.5, 49.0);
+    float2 c2 = p - float2(45.5, 49.0);
+    float2 c3 = p - float2(-45.5, -49.0);
+    float2 c4 = p - float2(45.5, -49.0);
+    float d = min(min(length(c1), length(c2)), min(length(c3), length(c4)));
+    return 1.0 - 0.28 * exp(-0.65 * max(d - 2.2, 0.0));
 }
 
 fragment float4 materialStudyFragment(
@@ -302,7 +322,11 @@ fragment float4 materialStudyFragment(
                     + 0.5 * sin(position.y * 57.0 + position.x * 0.18);
         float broad = sin(position.y * 4.6 + sin(position.x * 0.063)) * 0.012;
         float shadow = edgeShadow(position - float2(0.0, 18.5), float2(45.0, 27.5), 6.0)
-                     * edgeShadow(position - float2(0.0, -31.3), float2(45.5, 11.5), 5.0);
+                     * edgeShadow(position - float2(0.0, -31.3), float2(45.5, 11.5), 5.0)
+                     * screwAO(position);
+        // Subtle outer bevel vignette for tangible 3D machined chassis thickness
+        float edgeVignette = 1.0 - 0.14 * smoothstep(42.0, 53.0, max(abs(position.x), abs(position.y) * 0.90));
+        shadow *= edgeVignette;
 
         // Theme color palette: T-01 Silver vs B-02 Retro Blue-Silver (silver top trim band)
         bool isBlueBody = (themeID == 1) && (position.y < 43.0);
@@ -378,21 +402,31 @@ fragment float4 materialStudyFragment(
         break;
     }
     case 3: {
-        // Dark-tinted acrylic window: depth test ON, depth write OFF, Fresnel reflection
-        float rim = pow(1.0 - NoV, 4.0);
-        float3 envRefl = sampleStudioIBL(rEnv, 0.06, envSpec, envDiff);
-        float diagonal = rEnv.x * 0.85 - rEnv.y * 0.53 + position.x * 0.011 + position.y * 0.008;
-        float streak = exp(-pow((diagonal + 0.16) * 5.0, 4.0))
-                     + 0.34 * exp(-pow((diagonal - 0.30) * 8.5, 4.0));
-        float3 glassColor = float3(0.010, 0.022, 0.032) + (envRefl * 0.34 + streak * 0.16) * (0.50 + rim * 1.1);
+        // G01: Dark-tinted acrylic window with studio diagonal glass glare + etched 100·50·0 tape gauge ticks
+        float rim = pow(1.0 - NoV, 3.6);
+        float3 envRefl = sampleStudioIBL(rEnv, 0.05, envSpec, envDiff);
+        float diagonal = rEnv.x * 0.85 - rEnv.y * 0.53 + position.x * 0.012 + position.y * 0.009;
+        float streak = 1.15 * exp(-pow((diagonal + 0.14) * 5.2, 4.0))
+                     + 0.48 * exp(-pow((diagonal - 0.26) * 9.0, 4.0));
+        // Subtle acrylic bezel rim highlight around outer window frame
+        float frameDist = max(abs(position.x) - 41.5, abs(position.y - 18.5) - 24.0);
+        float edgeBevel = smoothstep(-2.2, 0.8, frameDist) * 0.22;
+        // Etched tape-gauge micro-ticks between left & right reels (y in [12.0, 14.2], x in [-7, +7])
+        float inGauge = step(-7.2, position.x) * step(position.x, 7.2) * step(12.2, position.y) * step(position.y, 13.8);
+        float tickLine = smoothstep(0.88, 0.97, cos(position.x * 1.32)) * inGauge * 0.24;
+        float3 glassColor = float3(0.010, 0.020, 0.030)
+                          + (envRefl * 0.38 + streak * 0.22 + edgeBevel) * (0.52 + rim * 1.15)
+                          + float3(0.75, 0.82, 0.90) * tickLine;
         glassColor = pbrNeutralToneMapping(glassColor * exposure);
-        return float4(glassColor, clamp(0.24 + rim * 0.52, 0.22, 0.82));
+        return float4(glassColor, clamp(0.22 + rim * 0.54 + edgeBevel * 0.4 + tickLine * 0.6, 0.20, 0.86));
     }
     case 4: {
-        // V06: Custom cassette shell material on cassette body; dark iron-oxide tape on rotating tape packs!
+        // V06/G01: Custom cassette shell material + dynamic door-bezel cavity shadow (lightens when door opens!)
         float3 baseCol = (input.part == 2 && u.shellColor.w > 0.5) ? u.shellColor.rgb : float3(0.17, 0.095, 0.052);
-        float fresnel = 0.04 + 0.10 * pow(1.0 - NoV, 3.5);
-        color = baseCol * light + sampleStudioIBL(rEnv, 0.42, envSpec, envDiff) * fresnel;
+        float doorOpenFactor = clamp(u.params.y / 0.52, 0.0, 1.0);
+        float cavityAO = mix(1.0 - 0.26 * smoothstep(18.0, 34.0, position.y), 1.0, doorOpenFactor);
+        float fresnel = 0.04 + 0.11 * pow(1.0 - NoV, 3.5);
+        color = (baseCol * light * cavityAO) + sampleStudioIBL(rEnv, 0.40, envSpec, envDiff) * fresnel;
         break;
     }
     case 5:
