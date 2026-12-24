@@ -4,6 +4,9 @@ import Foundation
 import ImageIO
 import SwiftUI
 import simd
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// Shared single-instance coordinator (H04: prevents iPad multi-window player/store races)
 /// binding Deck, DeckMechanics, TapePhysics (XPBD), FoldableHingeState, LibraryStore,
@@ -263,17 +266,7 @@ final class PlayerController: ObservableObject {
 
     private func initializeStore() {
         do {
-            let args = ProcessInfo.processInfo.arguments
-            let root: URL
-            if args.contains("-CASSETTE_TEST_LIBRARY") {
-                root = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("CassetteUITestLibrary", isDirectory: true)
-                try? FileManager.default.removeItem(at: root)
-            } else {
-                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-                    ?? FileManager.default.temporaryDirectory
-                root = docs.appendingPathComponent("CassetteLibrary", isDirectory: true)
-            }
+            let root = LibraryCoordinator.resolveLibraryRootURL()
             let store = try LibraryStore(rootURL: root)
             self.store = store
             rebuildTapeList()
@@ -505,7 +498,8 @@ final class PlayerController: ObservableObject {
             artworkVersion: (activeTape?.artworkVersion ?? 1) * 10_000 + activeCoverRevision,
             theme: theme,
             title: title,
-            sideLabel: activeSideLabel
+            sideLabel: activeSideLabel,
+            lengthSpec: activeTape?.lengthSpec ?? "C60"
         )
     }
 
@@ -516,48 +510,26 @@ final class PlayerController: ObservableObject {
         syncPublishedState()
     }
 
-    /// H12 / P1-05: Off-main-thread file probing & real PCM decoding verification for 5 formats.
+    /// H12 / P1-05 / P03: Delegated to `LibraryCoordinator` for clean separation of concerns.
     func inspectImportURLsAsync(_ urls: [URL]) async -> [ImportCandidate] {
-        await Task.detached(priority: .userInitiated) {
-            urls.map { url in
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                let result = TapeAudioEngine.inspectAudioFile(at: url)
-                let name = url.deletingPathExtension().lastPathComponent
-                return ImportCandidate(
-                    sourceURL: url,
-                    displayTitle: name.isEmpty ? url.lastPathComponent : name,
-                    duration: result.duration,
-                    failureReason: result.error
-                )
-            }
-        }.value
+        await LibraryCoordinator.inspectImportURLsAsync(urls)
     }
 
-    /// P1-05: Off-main-thread atomic import commit so large audio files never stall MainActor UI.
+    /// P1-05 / P03: Off-main-thread atomic import commit via `LibraryCoordinator`.
     func commitImportAsync(title: String, orderedCandidates: [ImportCandidate]) async throws -> TapeRecord {
         guard let store else { throw LibraryStore.StoreError.notFound }
         let palette = ["#D95D2B", "#3B7A9E", "#C89B3C", "#5B8A5A", "#A84A67"]
         let accent = palette[tapes.count % palette.count]
-
-        // Keep security-scoped access open on MainActor across the background copy
-        let accessedURLs = orderedCandidates.filter { $0.isValid }.map { cand -> (URL, Bool) in
-            (cand.sourceURL, cand.sourceURL.startAccessingSecurityScopedResource())
-        }
-        defer {
-            for (u, ok) in accessedURLs where ok {
-                u.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        let record = try await Task.detached(priority: .userInitiated) {
-            try store.commitImport(title: title, orderedCandidates: orderedCandidates, accentHex: accent)
-        }.value
-
+        let record = try await LibraryCoordinator.commitImportAsync(
+            store: store,
+            title: title,
+            orderedCandidates: orderedCandidates,
+            accentHex: accent
+        )
         rebuildTapeList()
         if let firstTrack = record.tracks.first {
             let url = store.trackURL(tapeID: record.id, track: firstTrack)
-            if let img = await Self.extractEmbeddedArtwork(from: url) {
+            if let img = await LibraryCoordinator.extractEmbeddedArtwork(from: url) {
                 _ = artworkRepository.storeEmbedded(tapeID: record.id, image: img)
                 objectWillChange.send()
             }
@@ -578,33 +550,25 @@ final class PlayerController: ObservableObject {
         requestRender()
     }
 
-    /// V06: Updates custom cassette shell material & label metadata and refreshes live 3D render.
-    func updateTapeCustomization(id: String, title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle) throws {
+    /// V06 / P01: Updates custom cassette shell material, length spec & label metadata and refreshes live 3D render.
+    func updateTapeCustomization(id: String, title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle, lengthSpec: TapeLengthSpec = .c60) throws {
         guard let store else { throw LibraryStore.StoreError.notFound }
-        try store.updateCustomization(id: id, title: title, artist: artist, accentHex: accentHex, shellStyle: shellStyle)
+        try store.updateCustomization(id: id, title: title, artist: artist, accentHex: accentHex, shellStyle: shellStyle, lengthSpec: lengthSpec)
         rebuildTapeList()
         if activeTape?.id == id {
             activeTape = tapes.first(where: { $0.id == id })
             refreshLabelCacheKey()
+            updateNowPlaying()
             requestRender()
         }
     }
 
-    /// G03: Persists user-chosen photo as 1:1 square JPEG cover and refreshes live 3D cassette label.
+    /// G03 / P03: Persists user-chosen photo as 1:1 square JPEG cover via `LibraryCoordinator`.
     func saveCustomCover(tapeID: String, imageData: Data) throws {
         guard let store else { throw LibraryStore.StoreError.notFound }
-        guard let uiImage = UIImage(data: imageData) else { return }
-        let side = min(uiImage.size.width, uiImage.size.height)
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512))
-        let square = renderer.image { _ in
-            let scale = 512.0 / max(side, 1.0)
-            let drawW = uiImage.size.width * scale
-            let drawH = uiImage.size.height * scale
-            uiImage.draw(in: CGRect(x: (512.0 - drawW) * 0.5, y: (512.0 - drawH) * 0.5, width: drawW, height: drawH))
-        }
-        guard let jpeg = square.jpegData(compressionQuality: 0.88), let cg = square.cgImage else { return }
-        try store.saveCustomCover(id: tapeID, jpegData: jpeg)
-        let stored = artworkRepository.storeEmbedded(tapeID: tapeID, image: cg)
+        guard let cropped = LibraryCoordinator.cropSquareCoverJPEG(from: imageData) else { return }
+        try store.saveCustomCover(id: tapeID, jpegData: cropped.jpeg)
+        let stored = artworkRepository.storeEmbedded(tapeID: tapeID, image: cropped.cgImage)
         rebuildTapeList()
         if activeTape?.id == tapeID {
             activeTape = tapes.first(where: { $0.id == tapeID })
@@ -617,7 +581,7 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    /// G02: Flips active cassette between SIDE A and SIDE B with 180-degree 3D flip animation.
+    /// G02 / P01: Flips active cassette between SIDE A and SIDE B with 180-degree 3D flip animation.
     func flipCassetteSide() {
         guard activeTape != nil, phase != .empty, phase != .loading, phase != .jammed else { return }
         if phase == .playing {
@@ -633,9 +597,9 @@ final class PlayerController: ObservableObject {
     }
 
     private func applyFlipSideSwap() {
-        activeSideLabel = (activeSideLabel == "SIDE A") ? "SIDE B" : "SIDE A"
-        if let tape = activeTape, tape.tracks.count >= 2 {
-            let targetTrack = (activeSideLabel == "SIDE B") ? (tape.tracks.count / 2) : 0
+        let nextSide: TapeSide = (activeSideLabel == TapeSide.sideA.label) ? .sideB : .sideA
+        activeSideLabel = nextSide.label
+        if let tape = activeTape, let targetTrack = tape.trackIndices(for: nextSide).first {
             apply(deck.selectTrack(targetTrack))
         }
         refreshLabelCacheKey()
@@ -643,10 +607,10 @@ final class PlayerController: ObservableObject {
         requestRender()
     }
 
-    /// V06: Creates a Mixtape referencing existing local audio files with zero duplication.
-    func createMixtape(title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle, tracks: [TrackRecord]) throws -> TapeRecord {
+    /// V06 / P01: Creates a Mixtape referencing existing local audio files with zero duplication.
+    func createMixtape(title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle, lengthSpec: TapeLengthSpec = .c60, tracks: [TrackRecord]) throws -> TapeRecord {
         guard let store else { throw LibraryStore.StoreError.notFound }
-        let created = try store.createMixtape(title: title, artist: artist, accentHex: accentHex, shellStyle: shellStyle, tracks: tracks)
+        let created = try store.createMixtape(title: title, artist: artist, accentHex: accentHex, shellStyle: shellStyle, lengthSpec: lengthSpec, tracks: tracks)
         rebuildTapeList()
         return created
     }
@@ -1155,6 +1119,23 @@ final class PlayerController: ObservableObject {
             canNext: canNextTrack,
             artwork: activeCoverImage
         )
+        // P02: Publish live snapshot to CassetteWidget Extension
+        let progress = totalDuration > 0 ? min(max(displayPosition / totalDuration, 0), 1) : 0
+        WidgetSnapshotStore.save(CassetteWidgetSnapshot(
+            tapeTitle: tape.title,
+            artist: tape.artist,
+            trackTitle: track.title,
+            sideLabel: activeSideLabel,
+            lengthSpec: tape.lengthSpec,
+            shellStyleRaw: tape.shellStyle,
+            accentHex: tape.accentHex,
+            isPlaying: phase == .playing,
+            progress: progress,
+            updatedAt: Date()
+        ))
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 
     private var shouldSkipAnimations: Bool {
