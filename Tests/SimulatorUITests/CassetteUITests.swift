@@ -96,4 +96,50 @@ final class CassetteUITests: XCTestCase {
         XCTAssertTrue(mockAlbum.waitForExistence(timeout: 5))
         mockAlbum.tap()
     }
+
+    func test05_SideABFlipRitualUpdatesSideLabel() throws {
+        let flipBtn = app.buttons["deck.btn.flip"]
+        XCTAssertTrue(flipBtn.waitForExistence(timeout: 8), "Side A/B flip button must exist")
+        sleep(2)
+        XCTAssertTrue(flipBtn.label.contains("SIDE A") || flipBtn.staticTexts["SIDE A"].exists)
+
+        flipBtn.tap()
+        sleep(1)
+        XCTAssertTrue(flipBtn.label.contains("SIDE B") || flipBtn.staticTexts["SIDE B"].exists)
+
+        flipBtn.tap()
+        sleep(1)
+        XCTAssertTrue(flipBtn.label.contains("SIDE A") || flipBtn.staticTexts["SIDE A"].exists)
+    }
+
+    func test06_FocusModeEnterAndExit() throws {
+        let focusBtn = app.buttons["deck.btn.focus"]
+        XCTAssertTrue(focusBtn.waitForExistence(timeout: 8), "Focus mode button must exist")
+        focusBtn.tap()
+
+        let exitBtn = app.buttons["deck.btn.focus.exit"]
+        XCTAssertTrue(exitBtn.waitForExistence(timeout: 5), "Focus mode exit pill must appear")
+        exitBtn.tap()
+
+        XCTAssertTrue(app.buttons["deck.btn.shelf"].waitForExistence(timeout: 5), "Shelf button must return after exiting Focus mode")
+    }
+
+    func test07_CassetteStudioEditorAndMixtapeTab() throws {
+        let customBtn = app.buttons["deck.btn.customize"]
+        XCTAssertTrue(customBtn.waitForExistence(timeout: 8), "Customize Cassette button must exist")
+        sleep(2)
+        customBtn.tap()
+
+        let photoBtn = app.buttons["editor.btn.pickphoto"]
+        XCTAssertTrue(photoBtn.waitForExistence(timeout: 5), "PhotosPicker custom cover button must exist")
+
+        // Switch to Mixtape tab via segmented control
+        let mixSegment = app.segmentedControls.buttons.element(boundBy: 1)
+        XCTAssertTrue(mixSegment.waitForExistence(timeout: 5))
+        mixSegment.tap()
+
+        // Close sheet cleanly
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["deck.key.play"].waitForExistence(timeout: 5))
+    }
 }

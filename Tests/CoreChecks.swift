@@ -484,10 +484,25 @@ struct CoreChecks {
             expect(mix.tracks.count == 1 && mix.tracks[0].sourceTapeID == orig.id, "Mixtape references sourceTapeID without duplicating audio")
             let resolvedURL = store.trackURL(tapeID: mix.id, track: mix.tracks[0])
             expect(resolvedURL.path.contains(orig.id) && FileManager.default.fileExists(atPath: resolvedURL.path), "Mixtape track resolves to original audio file")
+
+            // 3. G03 Custom cover photo persistence
+            try store.saveCustomCover(id: orig.id, jpegData: Data("JPEG_TEST_BYTES".utf8))
+            expect(FileManager.default.fileExists(atPath: store.customCoverURL(tapeID: orig.id).path), "G03 custom cover persisted in tape directory")
+
+            // 4. G02 180-degree Side A/B flip ritual apex & completion
+            var flipMech = DeckMechanics()
+            _ = flipMech.beginLoad(loadInstance: 1, skipAnimations: true)
+            _ = flipMech.beginFlipSide(loadInstance: 1, skipAnimations: false)
+            var apexHits = 0
+            for _ in 0..<120 {
+                _ = flipMech.step(dt: 1.0 / 60.0)
+                if flipMech.takeFlipApex() { apexHits += 1 }
+            }
+            expect(apexHits == 1 && abs(flipMech.cassetteFlipYaw) < 1e-4 && flipMech.doorAngle == 0, "G02 Side A/B flip emits apex once and reseats cleanly")
         } catch {
-            fatalError("V14 Mixtape/Customization check failed: \(error)")
+            fatalError("V14/V16 Mixtape/Customization/Flip check failed: \(error)")
         }
-        print("PASS V1.4 DriveTrainKinematics (14:11 meshing), CassetteShellStyle customization & zero-duplication Mixtape")
+        print("PASS V1.4/V1.6 DriveTrainKinematics, Customization, Zero-Dup Mixtape, Custom Cover & Side A/B Flip")
     }
 
     static func referenceAngles(to time: Double, duration: Double) -> (Double, Double) {

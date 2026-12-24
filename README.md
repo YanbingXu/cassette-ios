@@ -9,15 +9,15 @@
 
 ---
 
-## Visual Showcase (v1.4)
+## Visual Showcase (v1.6)
 
-| iPhone 13 (Dark Studio + Direct 3D Keys) | iPad Pro 11" (Dual-Column Studio Workbench) |
+| iPhone 13 (PBR Shadows + Side A/B Flip + Direct 3D Keys) | iPad Pro 11" (Dual-Column Studio Workbench) |
 | :---: | :---: |
-| ![iPhone 13 Home](evidence/V1.4/simulator/iphone13-v14-home.png) | ![iPad Pro Workbench](evidence/V1.4/simulator/ipad-pro-v14-workbench.png) |
+| ![iPhone 13 Home](evidence/V1.6/simulator/iphone13-v16-home.png) | ![iPad Pro Workbench](evidence/V1.6/simulator/ipad-pro-v16-workbench.png) |
 
-| 3D Perspective Inspect | 6DoF Cassette Insertion | C-03 Meshing 3-Gear + Flywheel | Custom Studio Orange Shell |
+| T-01 PBR Shadows & Glass Glare | 6DoF Cassette Insertion | C-03 Meshing 3-Gear + Flywheel | Custom Orange Shell (Side B) |
 | :---: | :---: | :---: | :---: |
-| ![3D Inspect](evidence/V1.4/themes/t01-inspect-3d.png) | ![6DoF Insert](evidence/V1.4/themes/t01-6dof-insert.png) | ![C-03 Meshing](evidence/V1.4/themes/c03-transparent.png) | ![Studio Orange Shell](evidence/V1.4/themes/t01-shell-orange.png) |
+| ![T-01 PBR](evidence/V1.6/themes/t01-silver.png) | ![6DoF Insert](evidence/V1.6/themes/t01-6dof-insert.png) | ![C-03 Meshing](evidence/V1.6/themes/c03-transparent.png) | ![Studio Orange Side B](evidence/V1.6/themes/t01-shell-orange-sideb.png) |
 
 ---
 

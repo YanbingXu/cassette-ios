@@ -112,7 +112,13 @@ struct CaptureMaterials {
 
             var sOrange = s1
             sOrange.shellStyle = .studioOrange
-            _ = try renderFrame(name: "t01-shell-orange", state: sOrange)
+            renderer.updateLabelIfNeeded(
+                key: .init(sourceType: .local, tapeID: "demo-tape", artworkVersion: 2, theme: .t01Silver, title: "Midnight Express 1984", sideLabel: "SIDE B"),
+                artist: "TAPE LAB",
+                accentRGB: (0.85, 0.34, 0.14),
+                artwork: cover
+            )
+            _ = try renderFrame(name: "t01-shell-orange-sideb", state: sOrange)
 
             var s2 = s1
             s2.theme = .b02BlueSilver

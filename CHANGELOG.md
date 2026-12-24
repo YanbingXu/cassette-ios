@@ -2,6 +2,14 @@
 
 All notable changes to **Cassette** are documented in this file.
 
+## [1.6.0-rc1] - 2026-12-24 (Self-Audit Closure Sprint · G01–G06)
+### Added
+- **Metal PBR Lighting & Detail Upgrade (`G01`)**: Added corner screw AO, recessed bay & key-well contact shadows, outer machined bevel vignette, dynamic door-open cavity shading, diagonal acrylic glass specular glare streak, etched tape-gauge micro-ticks between reels, and vintage `A` / `B` side stamp on the 3D cassette label.
+- **Side A / Side B 180° Physical Flip Ritual (`G02`)**: Added `DeckMechanics.beginFlipSide(...)` 180° Y-axis flip choreography with exact apex texture swap and interactive `↻ SIDE A / SIDE B` flip pill on the OLED bar.
+- **Custom Photo Cover Import (`G03`)**: Integrated `PhotosUI` `PhotosPicker` in `CassetteEditorSheet` with 1:1 512×512 JPEG crop & atomic persistence in `LibraryStore.saveCustomCover(...)`.
+- **Shelf Drag-and-Drop Cassette Loading (`G04`)**: Added `.draggable(tape.id)` on album shelf cards and `.dropDestination(for: String.self)` with glowing amber drop border on the 3D Walkman canvas.
+- **Expanded 7-Test Simulator E2E Suite (`G05`)**: Added `test05` (Side A/B flip), `test06` (Focus Mode enter/exit), and `test07` (Cassette Studio & Mixtape tabs) in `CassetteUITests`.
+
 ## [1.5.0-rc1] - 2026-12-24 (Phase 3 · Flagship Open Source / Gate C)
 ### Added
 - **USDZ 12-Node 6-Key Spec & `ChassisProvider` (`O01–O02`)**: Upgraded `USDZChassisLoader` to enforce the full 12-node 6-key + door pivot + dual reel + head + label contract, and introduced `ChassisProvider` (`ParametricChassisProvider` + `USDZChassisProvider` with guaranteed graceful fallback).
