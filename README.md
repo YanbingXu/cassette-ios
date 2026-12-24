@@ -70,10 +70,18 @@ ios-cassette/
 - macOS with **Xcode 16+ / 26+** (tested on Apple M4 Pro, macOS 15.7.4, Xcode 26.3, iOS 26.2 SDK)
 - Metal Toolchain installed (for shader compilation & `xcodebuild`)
 
-### Run Automated Regression Suite
+### Run Automated Regression & Release Hygiene Suite
 ```bash
+# Full open-source release hygiene audit + Core/Audio checks
+bash Scripts/verify-release.sh
+
+# Full local regression + Metal shader compile + Mac GPU render verification
 bash Scripts/test-all.sh
 ```
+
+### Developer & Open-Source Governance Docs
+- [Architecture Guide](docs/ARCHITECTURE.md) · [USDZ Chassis Spec v1.5](docs/USDZ-SPEC.md) · [Add a Theme](docs/ADD-A-THEME.md) · [Add a USDZ Chassis](docs/ADD-A-CHASSIS.md)
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Third-Party Notices](ThirdPartyNotices.md) · [Real-Device Matrix (D01–D14)](evidence/V1.5/device/D01-D14-MATRIX.md)
 This runs:
 1. `Scripts/test-core.sh` — Deck FSM, analytical reels, XPBD jam physics, foldable hinge hysteresis, USDZ validation, stereo `TapeDSPProcessor` (100 rapid toggles), delete-crash journal recovery, and `ArtworkGenerator`.
 2. `Scripts/test-audio.sh` — Offline multi-sample-rate audio anchor tests + off-MainActor `TapeAudioEngine` (`AVAudioSourceNode` + live stereo `TapeDSP`) verification.

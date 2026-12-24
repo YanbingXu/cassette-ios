@@ -1,0 +1,45 @@
+name: Cassette CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  core-and-release-hygiene:
+    name: Core Tests, Audio DSP & OSS Release Hygiene
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift version
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run Release Hygiene & Host Regression Suite
+        run: bash Scripts/verify-release.sh
+
+  ios-and-simulator-build:
+    name: Universal iOS Device, Simulator & UITests Build
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile iOS Metal Shaders
+        run: bash Scripts/test-metal.sh
+
+      - name: Build Universal iOS Target (Unsigned)
+        run: bash Scripts/build-ios.sh /tmp/ci-cassette-ios
+
+      - name: Build Simulator App & UITests Targets
+        run: |
+          xcodebuild -project Cassette.xcodeproj -target Cassette \
+            -sdk iphonesimulator -configuration Debug \
+            SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project Cassette.xcodeproj -target CassetteUITests \
+            -sdk iphonesimulator -configuration Debug \
+            SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
