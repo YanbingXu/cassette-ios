@@ -2,6 +2,12 @@
 
 All notable changes to **Cassette** are documented in this file.
 
+## [1.7.0-rc1] - 2026-12-24 (Final Polish Sprint · P01–P03)
+### Added
+- **True Side A / Side B Track Partitioning & C46/C60/C90 Specs (`P01`)**: Added `TapeSide`, `TapeLengthSpec` (`C46`/`C60`/`C90`), Side A/B grouped sections with side durations in `TrackListSheet`, per-track `SIDE A / SIDE B` toggle pills in the Mixtape builder, and live `C46/C60/C90` stamp on the 3D cassette label.
+- **iOS Home Screen WidgetKit Extension (`P02`)**: Added `Core/WidgetSnapshotStore.swift` and `CassetteWidget` extension target (`Widget/CassetteWidget.swift`, `systemSmall` & `systemMedium` retro cassette widgets synced live from `PlayerController`).
+- **`LibraryCoordinator` Extraction & CI Upgrade (`P03`)**: Extracted `App/LibraryCoordinator.swift` from `PlayerController` and added `CassetteWidget` build verification to `.github/workflows/ci.yml`.
+
 ## [1.6.0-rc1] - 2026-12-24 (Self-Audit Closure Sprint · G01–G06)
 ### Added
 - **Metal PBR Lighting & Detail Upgrade (`G01`)**: Added corner screw AO, recessed bay & key-well contact shadows, outer machined bevel vignette, dynamic door-open cavity shading, diagonal acrylic glass specular glare streak, etched tape-gauge micro-ticks between reels, and vintage `A` / `B` side stamp on the 3D cassette label.

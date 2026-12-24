@@ -35,9 +35,12 @@ jobs:
       - name: Build Universal iOS Target (Unsigned)
         run: bash Scripts/build-ios.sh /tmp/ci-cassette-ios
 
-      - name: Build Simulator App & UITests Targets
+      - name: Build Simulator App, Widget Extension & UITests Targets
         run: |
           xcodebuild -project Cassette.xcodeproj -target Cassette \
+            -sdk iphonesimulator -configuration Debug \
+            SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project Cassette.xcodeproj -target CassetteWidget \
             -sdk iphonesimulator -configuration Debug \
             SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
           xcodebuild -project Cassette.xcodeproj -target CassetteUITests \

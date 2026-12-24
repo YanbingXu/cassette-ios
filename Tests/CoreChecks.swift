@@ -499,10 +499,43 @@ struct CoreChecks {
                 if flipMech.takeFlipApex() { apexHits += 1 }
             }
             expect(apexHits == 1 && abs(flipMech.cassetteFlipYaw) < 1e-4 && flipMech.doorAngle == 0, "G02 Side A/B flip emits apex once and reseats cleanly")
+
+            // 5. P01 Side A/B track partitioning & C46/C60/C90 tape length spec persistence
+            var trA = orig.tracks[0]; trA.sourceTapeID = orig.id; trA.side = .sideA
+            let trB = TrackRecord(id: "tr-b", title: "Side B Track", fileName: orig.tracks[0].fileName, duration: 95, fileExtension: "wav", sourceTapeID: orig.id, side: .sideB)
+            let abMix = try store.createMixtape(
+                title: "A/B Studio Mix",
+                artist: "MIX LAB",
+                accentHex: "#D95D2B",
+                shellStyle: .matteBlack,
+                lengthSpec: .c90,
+                tracks: [trA, trB]
+            )
+            expect(abMix.tapeLengthSpec == .c90 && abMix.trackIndices(for: .sideA) == [0] && abMix.trackIndices(for: .sideB) == [1], "P01 explicit Side A/B partitioning and C90 spec persisted")
+
+            // 6. P02 CassetteWidgetSnapshot UserDefaults round-trip
+            let suiteName = "cassette.test.widget.\(UUID().uuidString)"
+            let testDefaults = UserDefaults(suiteName: suiteName)!
+            defer { testDefaults.removePersistentDomain(forName: suiteName) }
+            let snap = CassetteWidgetSnapshot(
+                tapeTitle: abMix.title,
+                artist: abMix.artist,
+                trackTitle: trB.title,
+                sideLabel: TapeSide.sideB.label,
+                lengthSpec: TapeLengthSpec.c90.rawValue,
+                shellStyleRaw: CassetteShellStyle.matteBlack.rawValue,
+                accentHex: "#D95D2B",
+                isPlaying: true,
+                progress: 0.64,
+                updatedAt: Date()
+            )
+            WidgetSnapshotStore.save(snap, to: testDefaults)
+            let loadedSnap = WidgetSnapshotStore.load(from: testDefaults)
+            expect(loadedSnap.tapeTitle == abMix.title && loadedSnap.sideLabel == "SIDE B" && loadedSnap.lengthSpec == "C90" && loadedSnap.isPlaying, "P02 WidgetSnapshotStore round-trip verified")
         } catch {
-            fatalError("V14/V16 Mixtape/Customization/Flip check failed: \(error)")
+            fatalError("V14/V16/V17 checks failed: \(error)")
         }
-        print("PASS V1.4/V1.6 DriveTrainKinematics, Customization, Zero-Dup Mixtape, Custom Cover & Side A/B Flip")
+        print("PASS V1.7 DriveTrain, Customization, A/B Mixtape (C46/C60/C90), Custom Cover, Flip & WidgetSnapshot")
     }
 
     static func referenceAngles(to time: Double, duration: Double) -> (Double, Double) {
