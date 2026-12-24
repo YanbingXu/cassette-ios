@@ -142,19 +142,38 @@ struct CoreChecks {
         _ = deck.playbackStarted(s1, success: true)
         deck.updatePosition(s1, track: 0, offset: 12, hostTime: 100)
 
-        // H06: Pause during preview MUST revoke previewRestorePlaying!
-        _ = deck.beginPreview(.forward)
-        deck.updatePreview(dt: 1.0)
-        let pauseEffects = deck.pause()
-        expect(pauseEffects.contains(.pauseAudio) && deck.previewPosition == nil && deck.phase == .paused, "Pause during preview revokes preview")
-        expect(deck.cancelPreview().isEmpty, "cancelPreview after Pause does NOT resurrect playback")
+        // S04: Unknown-duration track must NOT be clamped to 180s and must reject whole-tape shortSeek!
+        var unknownDeck = Deck()
+        guard case let .prepare(uPrep)? = unknownDeck.loadTape("UNKNOWN").only else { fatalError() }
+        unknownDeck.closeDoor(load: uPrep.load)
+        unknownDeck.preparedOptional(uPrep, durations: [nil, 30.0])
+        expect(unknownDeck.hasUnknownDuration && unknownDeck.shortSeek(deltaSeconds: 10).isEmpty, "unknown duration disables whole-tape shortSeek")
+        guard case let .start(uStart, _, _)? = unknownDeck.play().only else { fatalError() }
+        _ = unknownDeck.playbackStarted(uStart, success: true)
+        unknownDeck.updatePosition(uStart, track: 0, offset: 245.5, hostTime: 200)
+        expect(abs(unknownDeck.offset - 245.5) < 1e-6, "unknown duration allows playback beyond 180s without clamping")
 
-        // H07: Cross-track failure preserves resume & enters .failed (does NOT clearResume!)
-        guard case let .start(s2, _, _)? = deck.play().only else { fatalError() }
-        _ = deck.playbackStarted(s2, success: true)
-        let failEffects = deck.crossTrackFailed(s2, track: 1)
-        expect(deck.phase == .failed && failEffects.contains(.saveResume(tape: "ALBUM", track: 1, offset: 0)) && !failEffects.contains(.clearResume(tape: "ALBUM")), "crossTrackFailed preserves resume")
-        print("PASS T11/H03/H06/H07 optional duration, preview-pause race, and cross-track failure semantics")
+        // H06: Pause during preview MUST revoke previewRestorePlaying! (use known-duration deck)
+        var pDeck = Deck()
+        guard case let .prepare(pPrep)? = pDeck.loadTape("KNOWN").only else { fatalError() }
+        pDeck.closeDoor(load: pPrep.load)
+        pDeck.prepared(pPrep, durations: [30.0, 25.0])
+        guard case let .start(s1, _, _)? = pDeck.play().only else { fatalError() }
+        _ = pDeck.playbackStarted(s1, success: true)
+        pDeck.updatePosition(s1, track: 0, offset: 12, hostTime: 100)
+
+        _ = pDeck.beginPreview(.forward)
+        pDeck.updatePreview(dt: 1.0)
+        let pauseEffects = pDeck.pause()
+        expect(pauseEffects.contains(.pauseAudio) && pDeck.previewPosition == nil && pDeck.phase == .paused, "Pause during preview revokes preview")
+        expect(pDeck.cancelPreview().isEmpty, "cancelPreview after Pause does NOT resurrect playback")
+
+        // H07 / S04: Cross-track failure preserves LAST CONFIRMED resume point (0, 12) & records failedTrackIndex=1!
+        guard case let .start(s2, _, _)? = pDeck.play().only else { fatalError() }
+        _ = pDeck.playbackStarted(s2, success: true)
+        let failEffects = pDeck.crossTrackFailed(s2, track: 1)
+        expect(pDeck.phase == .failed && pDeck.failedTrackIndex == 1 && failEffects.contains(.saveResume(tape: "KNOWN", track: 0, offset: 12)) && !failEffects.contains(.clearResume(tape: "KNOWN")), "crossTrackFailed preserves last confirmed resume")
+        print("PASS T11/H03/H06/H07/S04 optional duration (>180s unclamped), preview-pause race, and cross-track failure semantics")
     }
 
     static func runB01LibraryStoreTransactionsAndRecovery() {
@@ -382,11 +401,36 @@ struct CoreChecks {
             // Also verify ArtworkGenerator produces valid 512x512 CGImages
             let art = ArtworkGenerator.builtInCover(style: "night-train", title: "Midnight Express", artist: "TAPE LAB", accentHex: "#2F6690")
             expect(art != nil && art?.width == 512 && art?.height == 512, "ArtworkGenerator creates 512x512 cover")
+
+            // 5. S02 60-op concurrent mixed LibraryStore transaction stress test (imports + checkpoints)
+            let stressStore = try LibraryStore(rootURL: tmp.appendingPathComponent("stress", isDirectory: true))
+            let baseTape = try stressStore.commitImport(title: "Base", orderedCandidates: [cand], accentHex: "#2F6690")
+            DispatchQueue.concurrentPerform(iterations: 60) { i in
+                if i % 3 == 0 {
+                    _ = try? stressStore.commitImport(title: "Album \(i)", orderedCandidates: [cand], accentHex: "#D95D2B")
+                } else {
+                    try? stressStore.saveResume(tapeID: baseTape.id, trackIndex: 0, offsetSeconds: Double(i % 9) + 0.5)
+                }
+            }
+            // 1 base + 20 concurrent imports = exactly 21 tapes, zero lost index entries!
+            expect(stressStore.index.tapes.count == 21, "S02 concurrent imports + checkpoints lost zero index entries")
+
+            // 6. S06 DeckProjection & WindingGestureState deadzone reset
+            let proj = DeckProjection(viewSize: CGSize(width: 366, height: 398))
+            let keys = proj.sixKeyGeometry()
+            expect(keys.stepWidth >= 44.0 && keys.hitHeight >= 52.0, "S06 iPhone key hit target >= 44x52pt")
+            var wg = WindingGestureState(deadzoneRadius: 14.0, maxStartRadius: 120.0)
+            let lc = CGPoint(x: 100, y: 100), rc = CGPoint(x: 200, y: 100)
+            _ = wg.update(location: CGPoint(x: 140, y: 100), startLocation: CGPoint(x: 140, y: 100), leftCenter: lc, rightCenter: rc)
+            // Enter deadzone -> must clear lastAngle so exiting at opposite side returns nil (no jump!)
+            let inDZ = wg.update(location: CGPoint(x: 102, y: 100), startLocation: CGPoint(x: 140, y: 100), leftCenter: lc, rightCenter: rc)
+            let afterDZ = wg.update(location: CGPoint(x: 60, y: 100), startLocation: CGPoint(x: 140, y: 100), leftCenter: lc, rightCenter: rc)
+            expect(inDZ == nil && afterDZ == nil, "S06 deadzone clears lastAngle preventing exit jump")
         } catch {
-            fatalError("R01 Journal/Artwork check failed: \(error)")
+            fatalError("R01/S02/S06 Journal/Stress/Gesture check failed: \(error)")
         }
 
-        print(String(format: "PASS P11/R01 Stereo TapeDSP (100 toggles), Delete-Journal Crash Recovery & ArtworkGenerator: peak=%.4f, meanDiff=%.4f", maxPeak, diffSum / Double(count)))
+        print(String(format: "PASS P11/S02/S06 Stereo TapeDSP (100 toggles), Concurrent Store Stress (60 ops), DeckProjection & WindingGesture: peak=%.4f", maxPeak))
     }
 
     static func referenceAngles(to time: Double, duration: Double) -> (Double, Double) {

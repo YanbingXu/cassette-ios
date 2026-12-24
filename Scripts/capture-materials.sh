@@ -12,5 +12,5 @@ mkdir -p "$output"
 xcrun --no-cache --sdk macosx metal -c Materials/MaterialStudy.metal -o "$scratch/MaterialStudy.air"
 xcrun --no-cache --sdk macosx metallib "$scratch/MaterialStudy.air" -o "$scratch/MaterialStudy.metallib"
 "$tools/swiftc" -swift-version 6 -sdk "$sdk" -module-cache-path "$scratch/cache" \
-  Core/Deck.swift Core/PlaybackSource.swift Core/LibraryStore.swift Core/ArtworkGenerator.swift Materials/MaterialScene.swift Materials/MaterialRenderer.swift Tests/CaptureMaterials.swift -o "$scratch/material-study"
+  Core/Deck.swift Core/PlaybackSource.swift Core/PlaybackDiagnostics.swift Core/LibraryStore.swift Core/ArtworkGenerator.swift Materials/MaterialScene.swift Materials/MaterialRenderer.swift Tests/CaptureMaterials.swift -o "$scratch/material-study"
 "$scratch/material-study" "$scratch/MaterialStudy.metallib" "$output" "$mode"
