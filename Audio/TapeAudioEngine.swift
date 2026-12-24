@@ -26,6 +26,7 @@ final class DSPPlaybackCore: @unchecked Sendable {
     private let dspResetNeeded = Atomic<Bool>(false)
     private let underrunCount = Atomic<Int>(0)
     private let lastHostTime = Atomic<UInt64>(0)
+    private let activeRenderCallbacks = Atomic<Int32>(0)
 
     var dspParameters: TapeDSPProcessor.Parameters {
         get {
@@ -51,9 +52,19 @@ final class DSPPlaybackCore: @unchecked Sendable {
         dspResetNeeded.store(true, ordering: .releasing)
     }
 
+    /// P1-1: Waits for any in-flight real-time render callback to exit after `playingFlag = false`
+    /// before resetting the SPSC ring buffer or starting a new decoder epoch.
+    private func waitForRenderQuiescence() {
+        let deadline = mach_absolute_time() + 20_000_000 // ~20ms bounded safety cap
+        while activeRenderCallbacks.load(ordering: .acquiring) > 0 && mach_absolute_time() < deadline {
+            sched_yield()
+        }
+    }
+
     func beginTrack(url: URL, startFrame: AVAudioFramePosition, epoch: UInt64) throws -> Double {
         playingFlag.store(false, ordering: .releasing)
         endSignaledFlag.store(false, ordering: .releasing)
+        waitForRenderQuiescence()
         let rate = try decoder.start(url: url, startFrame: startFrame, epoch: epoch)
         self.startFrame.store(Int(startFrame), ordering: .releasing)
         self.playedFrames.store(0, ordering: .releasing)
@@ -71,6 +82,7 @@ final class DSPPlaybackCore: @unchecked Sendable {
     func halt() {
         playingFlag.store(false, ordering: .releasing)
         endSignaledFlag.store(false, ordering: .releasing)
+        waitForRenderQuiescence()
         decoder.stop()
         ring.reset()
     }
@@ -102,6 +114,15 @@ final class DSPPlaybackCore: @unchecked Sendable {
             return noErr
         }
 
+        guard playingFlag.load(ordering: .acquiring) else {
+            memset(outL, 0, n * MemoryLayout<Float>.size)
+            memset(outR, 0, n * MemoryLayout<Float>.size)
+            return noErr
+        }
+
+        _ = activeRenderCallbacks.wrappingAdd(1, ordering: .acquiringAndReleasing)
+        defer { _ = activeRenderCallbacks.wrappingSubtract(1, ordering: .acquiringAndReleasing) }
+        // Re-check playingFlag after entering active section to close the check-then-enter window!
         guard playingFlag.load(ordering: .acquiring) else {
             memset(outL, 0, n * MemoryLayout<Float>.size)
             memset(outR, 0, n * MemoryLayout<Float>.size)

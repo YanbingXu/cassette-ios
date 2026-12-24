@@ -266,7 +266,8 @@ struct CassetteEditorSheet: View {
     }
 
     private func createMixtape() {
-        let chosen = localTrackPool.filter { selectedTrackKeys.contains($0.key) }.map { item in
+        // P1-5: Partition chosen tracks strictly into Side A followed by Side B so playback never interleaves [A, B, A]!
+        let rawChosen = localTrackPool.filter { selectedTrackKeys.contains($0.key) }.map { item in
             TrackRecord(
                 id: UUID().uuidString.lowercased(),
                 title: item.track.title,
@@ -278,6 +279,7 @@ struct CassetteEditorSheet: View {
                 side: selectedTrackSides[item.key] ?? .sideA
             )
         }
+        let chosen = rawChosen.filter { ($0.side ?? .sideA) == .sideA } + rawChosen.filter { $0.side == .sideB }
         do {
             let created = try controller.createMixtape(
                 title: mixTitle,

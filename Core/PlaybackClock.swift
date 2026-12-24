@@ -26,10 +26,10 @@ struct ReelGeometry {
         let fullSquared = fullRadius * fullRadius
         let supply = sqrt((1 - fraction) * fullSquared + fraction * hubSquared)
         let takeUp = sqrt((1 - fraction) * hubSquared + fraction * fullSquared)
-        // Rationalized integral of v/r. The limit for equal radii is v*t/r.
-        let circumferenceAngle = 2 * Double.pi
-        let supplyAngle = (2 * speed * elapsed / (fullRadius + supply)).truncatingRemainder(dividingBy: circumferenceAngle)
-        let takeUpAngle = (2 * speed * elapsed / (hubRadius + takeUp)).truncatingRemainder(dividingBy: circumferenceAngle)
+        // Rationalized integral of v/r. Keep continuous unwrapped angles so non-integer
+        // gear ratios (DriveTrainKinematics) never jump across 2*pi wrap boundaries (P2-13)!
+        let supplyAngle = 2 * speed * elapsed / (fullRadius + supply)
+        let takeUpAngle = 2 * speed * elapsed / (hubRadius + takeUp)
         return Pose(supplyRadius: supply, takeUpRadius: takeUp, supplyAngle: supplyAngle, takeUpAngle: takeUpAngle)
     }
 

@@ -192,6 +192,7 @@ final class MusicKitProvider: PlaybackProvider {
 
     private var activeTicket: Deck.Ticket?
     private var currentTrack = 0
+    private var opGeneration: UInt64 = 0
     #if canImport(MusicKit) && os(iOS)
     /// S05: Preserves exact 1:1 index alignment with `tape.tracks` (nil = delisted/unavailable track, NEVER shifts indices!).
     private var resolvedSongs: [Song?] = []
@@ -214,12 +215,16 @@ final class MusicKitProvider: PlaybackProvider {
     }
 
     func prepare(tape: TapeRecord, resolveLocalURL: (TrackRecord) -> URL) async throws -> [Double?] {
+        opGeneration &+= 1
+        let gen = opGeneration
         let auth = await requestAuthorization()
+        guard !Task.isCancelled, opGeneration == gen else { throw CancellationError() }
         guard auth == .authorized else {
             throw PlaybackFailure.unauthorized(auth)
         }
         #if canImport(MusicKit) && os(iOS)
         let sub = try? await MusicSubscription.current
+        guard !Task.isCancelled, opGeneration == gen else { throw CancellationError() }
         guard sub?.canPlayCatalogContent == true else {
             throw PlaybackFailure.unauthorized(.noSubscription)
         }
@@ -229,6 +234,7 @@ final class MusicKitProvider: PlaybackProvider {
         }
         let request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids)
         let response = try await request.response()
+        guard !Task.isCancelled, opGeneration == gen else { throw CancellationError() }
         let songByID = Dictionary(uniqueKeysWithValues: response.items.map { ($0.id, $0) })
         // S05: Keep exact index alignment with tape.tracks so unavailable tracks never shift later track titles!
         let alignedSongs: [Song?] = tape.tracks.map { tr in
@@ -248,6 +254,8 @@ final class MusicKitProvider: PlaybackProvider {
     }
 
     func start(ticket: Deck.Ticket, track: Int, at seconds: Double) async throws {
+        opGeneration &+= 1
+        let gen = opGeneration
         #if canImport(MusicKit) && os(iOS)
         guard resolvedSongs.indices.contains(track) else {
             throw PlaybackFailure.invalidPosition
@@ -269,6 +277,7 @@ final class MusicKitProvider: PlaybackProvider {
         activeQueueTrackIndices = queueIndices
         player.queue = ApplicationMusicPlayer.Queue(for: queueSongs, startingAt: queueSongs.first)
         try await player.prepareToPlay()
+        guard !Task.isCancelled, opGeneration == gen else { throw CancellationError() }
         player.playbackTime = max(0, seconds)
         try await player.play()
         #else
@@ -277,12 +286,14 @@ final class MusicKitProvider: PlaybackProvider {
     }
 
     func pause() {
+        opGeneration &+= 1
         #if canImport(MusicKit) && os(iOS)
         ApplicationMusicPlayer.shared.pause()
         #endif
     }
 
     func halt() {
+        opGeneration &+= 1
         #if canImport(MusicKit) && os(iOS)
         ApplicationMusicPlayer.shared.stop()
         #endif

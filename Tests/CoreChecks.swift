@@ -532,10 +532,25 @@ struct CoreChecks {
             WidgetSnapshotStore.save(snap, to: testDefaults)
             let loadedSnap = WidgetSnapshotStore.load(from: testDefaults)
             expect(loadedSnap.tapeTitle == abMix.title && loadedSnap.sideLabel == "SIDE B" && loadedSnap.lengthSpec == "C90" && loadedSnap.isPlaying, "P02 WidgetSnapshotStore round-trip verified")
+
+            // 7. P1-3 Mixtape delete protection: source album referenced by Mixtape CANNOT be deleted!
+            var refDeleteBlocked = false
+            do {
+                try store.deleteTape(id: orig.id)
+            } catch LibraryStore.StoreError.referencedByMixtape(let names) {
+                refDeleteBlocked = !names.isEmpty
+            }
+            expect(refDeleteBlocked && store.index.tapes.contains(where: { $0.id == orig.id }), "P1-3 deleting source album referenced by Mixtape is blocked")
+
+            // 8. P2-13 Continuous unwrapped reel angles (monotonic across 2*pi wrap so gear ratios never jump!)
+            let geom = ReelGeometry(hubRadius: 11, fullRadius: 23, speed: 47.6)
+            let pEarly = geom.pose(at: 5.0, duration: 120.0)
+            let pLater = geom.pose(at: 10.0, duration: 120.0)
+            expect(pLater.supplyAngle > pEarly.supplyAngle && pLater.supplyAngle > 2 * .pi, "P2-13 ReelGeometry supplyAngle is continuous & unwrapped")
         } catch {
-            fatalError("V14/V16/V17 checks failed: \(error)")
+            fatalError("V14/V16/V17/V17.1 checks failed: \(error)")
         }
-        print("PASS V1.7 DriveTrain, Customization, A/B Mixtape (C46/C60/C90), Custom Cover, Flip & WidgetSnapshot")
+        print("PASS V1.7.1 Astra Remediation: Mixtape Delete Guard, Unwrapped Gear Angles, A/B Partition & WidgetSnapshot")
     }
 
     static func referenceAngles(to time: Double, duration: Double) -> (Double, Double) {

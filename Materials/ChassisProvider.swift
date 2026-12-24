@@ -41,15 +41,10 @@ struct USDZChassisProvider: ChassisProvider {
         do {
             let validated = try USDZChassisLoader.loadAndValidate(url: assetURL)
             self.validatedChassis = validated
-            // Parametric geometry remains the active render mesh until a validated external
-            // hero USDZ asset (e.g. R-04 Studio Reference) provides authored submeshes.
-            if validated.totalTriangles == 0 {
-                self.isUsingFallback = true
-                self.fallbackReason = "Validated USDZ skeleton contains 0 triangles; using parametric chassis."
-            } else {
-                self.isUsingFallback = false
-                self.fallbackReason = nil
-            }
+            // P2-14: Honestly mark fallback active while parametric geometry is returned by `buildScene()`
+            // until full USDZ submesh-to-Metal conversion is integrated.
+            self.isUsingFallback = true
+            self.fallbackReason = "USDZ mesh conversion not yet integrated; validated \(validated.totalTriangles) triangles and rendering parametric fallback."
         } catch {
             self.validatedChassis = nil
             self.isUsingFallback = true

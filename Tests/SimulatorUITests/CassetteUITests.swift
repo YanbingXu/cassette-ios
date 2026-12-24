@@ -32,7 +32,7 @@ final class CassetteUITests: XCTestCase {
         sleep(2)
 
         playKey.tap()
-        XCTAssertTrue(status.label.contains("PLAY") || playKey.value as? String == "已锁止")
+        XCTAssertTrue(status.label.hasPrefix("PLAY") || playKey.value as? String == "已锁止")
 
         app.buttons["deck.key.pause"].tap()
         XCTAssertTrue(status.label.contains("PAUSE"))
@@ -46,7 +46,7 @@ final class CassetteUITests: XCTestCase {
         XCTAssertTrue(track2.waitForExistence(timeout: 5))
         track2.tap()
         sleep(1)
-        XCTAssertTrue(status.label.contains("PLAY"))
+        XCTAssertTrue(status.label.hasPrefix("PLAY"))
     }
 
     func test03_SimulateJamAutoWindAccessibleAndRecover() throws {

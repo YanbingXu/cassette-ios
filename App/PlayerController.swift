@@ -1082,7 +1082,17 @@ final class PlayerController: ObservableObject {
 
     private func syncPublishedState() {
         if phase != deck.phase { phase = deck.phase }
-        if currentTrackIndex != deck.track { currentTrackIndex = deck.track }
+        if currentTrackIndex != deck.track {
+            currentTrackIndex = deck.track
+            // P1-5: Keep activeSideLabel derived from the active track's side so 3D label & OLED never drift!
+            if let tape = activeTape {
+                let derived = tape.side(forTrackAt: deck.track).label
+                if activeSideLabel != derived {
+                    activeSideLabel = derived
+                    refreshLabelCacheKey()
+                }
+            }
+        }
         let nextPos = deck.previewPosition ?? deck.confirmedPosition
         if Int(nextPos) != Int(displayPosition) || abs(nextPos - displayPosition) >= 0.25 {
             displayPosition = nextPos
@@ -1104,6 +1114,22 @@ final class PlayerController: ObservableObject {
                 albumTitle: nil, trackTitle: nil, trackIndex: 0, trackCount: 0,
                 trackDuration: 0, elapsed: 0, isPlaying: false, canPrevious: false, canNext: false, artwork: nil
             )
+            // P2-15: Publish empty-deck snapshot on Eject so Widget never shows stale tape!
+            WidgetSnapshotStore.save(CassetteWidgetSnapshot(
+                tapeTitle: tr("track.empty"),
+                artist: "Cassette",
+                trackTitle: tr("status.empty"),
+                sideLabel: "SIDE A",
+                lengthSpec: "C60",
+                shellStyleRaw: CassetteShellStyle.classicBrown.rawValue,
+                accentHex: "#D95D2B",
+                isPlaying: false,
+                progress: 0,
+                updatedAt: Date()
+            ))
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
             return
         }
         let track = tape.tracks[deck.track]

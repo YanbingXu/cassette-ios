@@ -565,6 +565,14 @@ final class LibraryStore: @unchecked Sendable {
         guard let idx = candidate.tapes.firstIndex(where: { $0.id == id }) else { throw StoreError.notFound }
         guard !candidate.tapes[idx].isBuiltInDemo else { throw StoreError.cannotDeleteBuiltIn }
 
+        // P1-3: Prevent deleting a source album while any Mixtape references its audio files via sourceTapeID!
+        let referencingMixtapes = candidate.tapes
+            .filter { $0.id != id && $0.tracks.contains(where: { $0.sourceTapeID == id }) }
+            .map(\.title)
+        if !referencingMixtapes.isEmpty {
+            throw StoreError.referencedByMixtape(referencingMixtapes)
+        }
+
         let targetDir = tapesRootURL.appendingPathComponent(id, isDirectory: true).standardizedFileURL
         let parent = tapesRootURL.standardizedFileURL
         guard targetDir.deletingLastPathComponent() == parent, targetDir != parent else {
@@ -596,10 +604,18 @@ final class LibraryStore: @unchecked Sendable {
             clearJournal()
             PlaybackDiagnostics.shared.recordStoreTransaction(success: true)
         } catch {
+            var rollbackSucceeded = true
             if quarantined {
-                try? fm.moveItem(at: quarantine, to: targetDir)
+                do {
+                    try fm.moveItem(at: quarantine, to: targetDir)
+                } catch {
+                    rollbackSucceeded = false
+                }
             }
-            clearJournal()
+            // P1-6: Only clear journal if rollback actually succeeded; otherwise preserve journal.json for recovery!
+            if rollbackSucceeded {
+                clearJournal()
+            }
             PlaybackDiagnostics.shared.recordStoreTransaction(success: false)
             throw error
         }
@@ -629,6 +645,7 @@ final class LibraryStore: @unchecked Sendable {
         case noValidTracks
         case notFound
         case cannotDeleteBuiltIn
+        case referencedByMixtape([String])
         case unsafeDeletePath
         case unrecoveredJournal
         case corruptedIndex(backupPath: String)
@@ -638,6 +655,7 @@ final class LibraryStore: @unchecked Sendable {
             case .noValidTracks: return "没有可播放的有效音频曲目"
             case .notFound: return "未找到对应磁带"
             case .cannotDeleteBuiltIn: return "内置示例带不可删除"
+            case .referencedByMixtape(let names): return "无法删除：该专辑音频正被 Mixtape（\(names.joined(separator: "、"))）引用"
             case .unsafeDeletePath: return "拒绝删除应用专属目录外的路径"
             case .unrecoveredJournal: return "存在未恢复的曲库事务日志，请重试恢复后再操作"
             case .corruptedIndex(let path): return "磁带索引损坏，已保留备份至：\(path)"

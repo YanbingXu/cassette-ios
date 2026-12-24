@@ -2,6 +2,17 @@
 
 All notable changes to **Cassette** are documented in this file.
 
+## [1.7.1] - 2026-12-24 (GPT Astra Independent Audit Remediation)
+### Fixed
+- **P1-1 Audio Render Lifecycle Barrier**: Added `activeRenderCallbacks` atomic counter and bounded `waitForRenderQuiescence()` barrier in `DSPPlaybackCore` before resetting SPSC ring or decoder epoch.
+- **P1-2 MusicKit Stale Async Side-Effect Guard**: Added monotonic `opGeneration` + `Task.isCancelled` checks in `MusicKitProvider.prepare()` and `start()` before mutating `resolvedSongs` or invoking `ApplicationMusicPlayer.shared.play()`.
+- **P1-3 Mixtape Source Delete Protection**: `LibraryStore.deleteTape(id:)` now blocks deleting a source album referenced by any Mixtape (`StoreError.referencedByMixtape`).
+- **P1-4 Widget Extension Embedding**: Added `PBXTargetDependency` + `Embed Foundation Extensions` copy phase (`dstSubfolderSpec = 13`) in `project.pbxproj`; verified `Cassette.app/PlugIns/CassetteWidget.appex` exists on both `iphoneos` and `iphonesimulator`.
+- **P1-5 Side A/B Ordering & Label Sync**: Mixtape creation now partitions tracks strictly into `[Side A...] + [Side B...]`, and `PlayerController.syncPublishedState()` keeps `activeSideLabel` derived from `activeTape.side(forTrackAt: deck.track)`.
+- **P1-6 Delete Rollback Journal Preservation**: `LibraryStore.deleteTape(id:)` only clears `journal.json` when rollback `moveItem` actually succeeds.
+- **P1-7 XCUITest False-Positive Fix**: Replaced `status.label.contains("PLAY")` with `status.label.hasPrefix("PLAY")` so `READY · 按机身 PLAY 开始` can never cause a false pass.
+- **P2 Remediations**: Bounded `ArtworkGenerator` cache (max 24 entries), removed `2π` wrap in `ReelGeometry` so gear/flywheel angles stay continuous (`P2-13`), marked `USDZChassisProvider` fallback honestly (`P2-14`), published empty-deck Widget snapshot on Eject (`P2-15`), and unified `Info.plist` versions to `1.7.1`.
+
 ## [1.7.0-rc1] - 2026-12-24 (Final Polish Sprint · P01–P03)
 ### Added
 - **True Side A / Side B Track Partitioning & C46/C60/C90 Specs (`P01`)**: Added `TapeSide`, `TapeLengthSpec` (`C46`/`C60`/`C90`), Side A/B grouped sections with side durations in `TrackListSheet`, per-track `SIDE A / SIDE B` toggle pills in the Mixtape builder, and live `C46/C60/C90` stamp on the 3D cassette label.

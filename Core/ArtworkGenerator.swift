@@ -6,8 +6,23 @@ import Foundation
 /// fallback covers for user-imported local tapes without embedded artwork.
 /// Pure CoreGraphics/CoreText so it runs identically on iOS, iPadOS, and macOS host tests.
 enum ArtworkGenerator {
+    private static let maxCacheEntries = 24
     private static let cacheLock = NSLock()
     private nonisolated(unsafe) static var cache: [String: CGImage] = [:]
+    private nonisolated(unsafe) static var cacheOrder: [String] = []
+
+    private static func storeCached(_ img: CGImage, forKey key: String) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if cache[key] == nil {
+            cacheOrder.append(key)
+        }
+        cache[key] = img
+        while cacheOrder.count > maxCacheEntries {
+            let oldest = cacheOrder.removeFirst()
+            cache.removeValue(forKey: oldest)
+        }
+    }
 
     static func builtInCover(style: String, title: String, artist: String, accentHex: String) -> CGImage? {
         let key = "builtin:\(style):\(title):\(artist):\(accentHex)"
@@ -19,11 +34,7 @@ enum ArtworkGenerator {
         cacheLock.unlock()
 
         let img = renderCover(style: style, title: title, artist: artist, accentHex: accentHex)
-        if let img {
-            cacheLock.lock()
-            cache[key] = img
-            cacheLock.unlock()
-        }
+        if let img { storeCached(img, forKey: key) }
         return img
     }
 
@@ -37,11 +48,7 @@ enum ArtworkGenerator {
         cacheLock.unlock()
 
         let img = renderCover(style: "vinyl-minimal", title: title, artist: artist, accentHex: accentHex)
-        if let img {
-            cacheLock.lock()
-            cache[key] = img
-            cacheLock.unlock()
-        }
+        if let img { storeCached(img, forKey: key) }
         return img
     }
 
