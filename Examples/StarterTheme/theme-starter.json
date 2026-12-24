@@ -1,0 +1,12 @@
+{
+  "id": "starter-champagne-gold",
+  "modelCode": "G-04",
+  "displayNameEN": "G-04 Champagne Studio",
+  "displayNameZH": "G-04 香槟金工作室版",
+  "chassisAlbedoLinear": [0.76, 0.67, 0.50],
+  "metalness": 0.92,
+  "roughnessAniso": [0.22, 0.44],
+  "windowTransparency": 0.18,
+  "playKeyAccentHex": "#D95D2B",
+  "license": "MIT"
+}

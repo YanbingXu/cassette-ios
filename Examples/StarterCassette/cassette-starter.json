@@ -1,0 +1,9 @@
+{
+  "id": "starter-mint-chrome",
+  "displayNameEN": "Mint Studio Chrome",
+  "displayNameZH": "薄荷铬带壳",
+  "shellColorLinear": [0.22, 0.46, 0.42],
+  "accentHex": "#2A7B6F",
+  "defaultArtist": "COMMUNITY LAB",
+  "license": "MIT"
+}

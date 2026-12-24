@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "1.0",
+  "project": "Cassette",
+  "copyrightFreePolicy": "Zero copyrighted artist covers, commercial audio tracks, or third-party trademarks (Sony/Walkman/DECK-MAN) are bundled.",
+  "assets": [
+    {
+      "id": "builtin-covers-procedural",
+      "type": "procedural-2d-artwork",
+      "generator": "Core/ArtworkGenerator.swift",
+      "items": ["night-train", "blue-hour", "sunny-day", "tokyo-1984"],
+      "license": "MIT",
+      "status": "bundled"
+    },
+    {
+      "id": "builtin-audio-procedural",
+      "type": "procedural-stereo-audio",
+      "generator": "Audio/ProbeTracks.swift",
+      "license": "MIT",
+      "status": "bundled"
+    },
+    {
+      "id": "chassis-parametric-suite",
+      "type": "procedural-3d-mesh",
+      "generator": "Materials/MaterialScene.swift",
+      "themes": ["T-01", "B-02", "C-03"],
+      "license": "MIT",
+      "status": "bundled"
+    },
+    {
+      "id": "chassis-r04-studio-reference",
+      "type": "usdz-hero-model",
+      "path": "Assets/Chassis/R04/",
+      "license": "TBD (MIT/CC0 required)",
+      "status": "pending-external-art"
+    }
+  ]
+}

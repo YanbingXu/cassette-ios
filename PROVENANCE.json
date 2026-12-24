@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.0",
+  "project": "Cassette",
+  "defaultLicense": "MIT",
+  "entries": [
+    {
+      "path": "Core/*.swift",
+      "origin": "original",
+      "license": "MIT",
+      "notes": "Deck FSM, analytical reels, 6DoF mechanics, meshing drive train, XPBD physics, transactional store, artwork generator/repository, projection, gestures, diagnostics, L10n."
+    },
+    {
+      "path": "Audio/*.swift",
+      "origin": "original",
+      "license": "MIT",
+      "notes": "Lock-free 1 MiB SPSC PCMBufferQueue, StreamingDecoder, TapeAudioEngine, stereo TapeDSP, procedural MechanicalFeedback, MusicKitProviders, MusicCatalogClient."
+    },
+    {
+      "path": "Materials/MaterialStudy.metal",
+      "origin": "original-with-adapted-snippet",
+      "license": "MIT AND Apache-2.0",
+      "upstreamReferences": [
+        {
+          "name": "Khronos PBR Neutral Tone Mapping",
+          "repository": "https://github.com/KhronosGroup/ToneMapping",
+          "file": "PBR_Neutral/pbrNeutral.glsl",
+          "license": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "path": "Materials/*.swift",
+      "origin": "original",
+      "license": "MIT",
+      "notes": "Parametric 3D MaterialScene, MaterialRenderer, MotionController, USDZChassisLoader, ChassisProvider."
+    },
+    {
+      "path": "App/*.swift",
+      "origin": "original",
+      "license": "MIT",
+      "notes": "SwiftUI multi-form-factor player UI, CassetteEditorSheet, AppleMusicBrowser, ShelfAndSheets, PlayerController."
+    },
+    {
+      "path": "Tests/**, Scripts/*.sh",
+      "origin": "original",
+      "license": "MIT",
+      "notes": "Host Core/Audio/Metal regression checks, CassetteUITests, reproducible build & release verification scripts."
+    }
+  ]
+}

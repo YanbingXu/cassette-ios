@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/YanbingXu/cassette-ios/Schemas/chassis-v1.schema.json",
+  "title": "Cassette Chassis Manifest v1",
+  "type": "object",
+  "required": ["schemaVersion", "id", "modelCode", "displayName", "author", "license", "usdzPath", "triangleCount", "requiredNodes"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.5" },
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "modelCode": { "type": "string", "minLength": 2, "maxLength": 12 },
+    "displayName": { "type": "string", "minLength": 1 },
+    "author": { "type": "string", "minLength": 1 },
+    "license": { "type": "string", "enum": ["MIT", "CC0-1.0", "CC-BY-4.0", "Apache-2.0"] },
+    "status": { "type": "string", "enum": ["ready", "pending-external-art"] },
+    "usdzPath": { "type": "string" },
+    "sourceProjectPath": { "type": "string" },
+    "triangleCount": { "type": "integer", "minimum": 0, "maximum": 150000 },
+    "requiredNodes": {
+      "type": "array",
+      "minItems": 12,
+      "items": { "type": "string" }
+    }
+  }
+}
