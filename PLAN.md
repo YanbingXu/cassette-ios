@@ -74,3 +74,44 @@ v0.4 已有底座
 | **P12 聚合自动化回归与正式播放器测试** | 提供 `Scripts/test-all.sh` 一键运行全部主机自动化回归，并新增基于**正式播放器路径**（而非仅 `AudioProbe`）的混合采样率跨曲与 60 秒媒体时钟误差回归。 | `Scripts/test-all.sh` 退出码 0，失败用例具备明确非零退出码，全套日志归档 `evidence/V1/`。 |
 | **P13 正式主入口双模拟器端到端验收** | 在 **iPhone 模拟器**与 **iPad 模拟器**（及可用时的 Duo 模拟器）通过正式主播放器完成全量用户路径：三款机身、轮播搜索、五格式本地导入播停跨曲续播、散带画圈收带、虚拟折角四形态、Mock Apple Music、静噪与 Tape DSP、中英双语与无障碍语义审计（Accessibility Inspector）。 | 静态截图 + 动态录屏 + 命令/代次/媒体位置事件日志 + 本地音频输出验证，逐用例记录设备、运行时、配置与状态，归档 `evidence/V1/README.md`。 |
 | **P14 脱敏开源发布包与干净目录复建** | 按白名单从独立 `ios-cassette/` 生成脱敏源码包（剥离个人路径、私人收藏导航、本地原始日志、账号令牌与未授权素材），核验 `LICENSE` / `ThirdPartyNotices.md` / 逐文件来源清单，在干净临时目录完成 `iphoneos` + `iphonesimulator` + 自动化测试复建，更新 `README.md` 与 `HANDOFF.md`（附统一 `Device-Verification Pending` 清单）。 | 干净目录复建成功日志、许可核验清单、最终交付报告。 |
+
+---
+
+# v1.3 – v1.5 三期总体演进计划（GPT-6.3 Astra 独立复审定稿 · 基线 `558ae35`）
+
+> 历史 P01–P14 保留为 v1.1/v1.2 基线映射；从 v1.3 起采用 **三期 24 个工作包（S01–S08 / V01–V08 / O01–O08）+ 三道验收门禁（Gate A / Gate B / Gate C）** 增量推进，严格区分 `Host Verified` / `Build Verified` / `Mock Verified` / `Simulator E2E Verified` / `Device-Verification Pending`。
+
+## 第一期（v1.3 · Reliable Player：交互稳固、真实听歌闭环与自动化 UI 回归）
+
+| 包 | 目标与核心工作 | 必须具备的完成证据（DoD） |
+|---|---|---|
+| **S01 验收基线与可观测性** | 新增 `CassetteUITests` XCUITest Target 与共享 Scheme；为六键/带架/曲目/设置补齐稳定 `accessibilityIdentifier`；支持测试隔离曲库目录与启动参数；新增 `Core/PlaybackDiagnostics.swift` 结构化事件日志；停止 `Scripts/test-all.sh` 覆盖历史 `evidence/V1/themes`。 | 正式 App 可由自动化测试冷启动；iPhone/iPad 可识别六键与带架；历史证据目录不被覆盖。 |
+| **S02 曲库并发事务与导入可靠性** | 为 `LibraryStore` 引入严格串行事务隔离（actor / 内部事务锁）与带 `txID` 的写前日志；导入分层（后台探测/临时目录准备 → 串行索引提交）；恢复失败保留日志并支持重试；消除关键保存静默 `try?`；统一强制验收 **MP3 / M4A / 独立 AAC / WAV / FLAC**（保留 CAF）。 | 导入同时保存检查点不丢索引；删除事务中断恢复通过；100 次并发混合事务压力测试通过。 |
+| **S03 流式解码与实时安全 Tape DSP** | 用后台 `StreamingDecoder` + 固定容量预分配 SPSC `PCMBufferQueue`（≤32 MiB）替代主线程全曲 `decodeStereoPCM`；`AVAudioSourceNode` 实时回调无阻塞锁、无堆分配、无文件 I/O、无 Task 创建；首次内置演示专辑生成移出首屏主线程。 | 60 分钟长曲 PCM 缓冲固定不线性增长；60 秒混合采样率时钟误差 P95 ≤50 ms；稳态欠载为 0；DSP 100 次切换无 NaN。 |
+| **S04 播放协调器与统一状态机** | 拆分 `PlaybackCoordinator` / `PlaybackSession` 串行化同/跨 Provider 异步操作（校验 `sourceID/loadID/commandID/trackInstanceID`）；`Deck.swift` 未知时长保留 `Duration?`（移除虚构 180 秒）；修复跨曲失败覆盖续播位置。 | 确定性乱序竞态矩阵（A→B→A、倒序 Seek、预览期远程暂停、跨曲失败保位）全绿。 |
+| **S05 Apple Music 正式入口** | 新增带架 `Apple Music` 浏览/搜索/装带入口（`AppleMusicBrowser` + 可测试 `MusicCatalogClient`）；保持曲目索引对齐（缺失曲目显式不可播）；区分重复曲目实例；补齐 `Info.plist` 多语言授权说明。 | 模拟器全状态合同测试（无授权/拒绝/受限/无订阅/断网/缺曲/未知时长/恢复本地）全绿；真 DRM 保持 `Device-Verification Pending`。 |
+| **S06 共享投影六键、手势与无障碍** | 建立 CPU/GPU 共享 `DeckProjection`（保证小屏按键命中区 ≥44×44 pt）；提取纯 Swift `WindingGesture` / `TransportGesture`（进死区清旧角、换带重置 `manualWindAngle`）；修复 iPhone 标题/状态截断与 iPad 窄窗适配。 | 六键连续 100 次无误锁；滑出取消不重触；换带不继承旧卷带角；VoiceOver 独立可达六键与一键卷回。 |
+| **S07 封面缓存与真实听歌体验** | 新增 `ArtworkRepository`（区分 `fallback`/`embedded` 与内容摘要，彻底消除 3D 标签缓存键碰撞，限制并发与内存）；明确区分曲目时间与整带时间；支持进度条拖动定位、元数据自动读取、最近播放与收藏；隐藏工程诊断入口。 | 同名不同封面快速切带无错图；空库→导入→播停→拖动→退带→重启续播→重命名→删除全链路闭环。 |
+| **S08 双模拟器 E2E 回归（Gate A）** | 在 iPhone 13 与 iPad Pro 模拟器运行 `CassetteUITests` 核心 UI 回归矩阵（冷启动、六键、换带、选曲、续播、散带卷回、折角、Mock AM、DSP 开关、旋转），结果归档 `evidence/V1.3/`。 | Gate A：4/4 主机回归 + 曲库并发压测 + 流式长曲音频验证 + 双 SDK 编译 + 双模拟器 UI E2E 全绿。 |
+
+## 第二期（v1.4 · Immersive Cassette：DECK-MAN 级 3D 视觉质感、立体装带与自定义卡带）
+
+- **V01** 统一毫米级三维机械 `SceneGraph` 与微透视 `DeckCamera`（CPU/GPU 门轴与投影统一）。
+- **V02** PBR 8 类材质区分、接触阴影（AO）、仓门阴影联动与透明壳分层渲染优化。
+- **V03** 三款机身高细节模块化几何构建器（凹入螺丝、键帽曲率与侧壁、C-03 电机/飞轮/皮带/真实啮合齿轮与 PCB 元件）。
+- **V04** 6DoF 电影感三维装带/退带仪式（`positionXYZ + rotationQuaternion` 旋转入仓落座微回弹 + 带架拖拽吸附）。
+- **V05** 真实齿数传动 `DriveTrain`、升级 XPBD 散带材质/扭转反射与精准棘轮反馈。
+- **V06** 原创差异化能力：**自定义卡带外观**（壳色/卷轴/标签/手写体/A-B 面）与 **Mixtape 编辑器**（引用曲目不重复复制、C46/C60/C90 规格与翻面）。
+- **V07** 沉浸式专注观察模式（手动旋转回正、双指缩放、iPad 队列工作台、Pencil 卷带区，三类手势严格隔离）。
+- **V08（Gate B）** `3 主题 × 3 视角 × 6 状态 = 54` 场景自动化视觉基线与性能预算验收，归档 `evidence/V1.4/`。
+
+## 第三期（v1.5 / OSS 1.0 · Flagship Open Source：USDZ 精模、社区扩展与真机闭环）
+
+- **O01** 完整 6 键 + 机械节点 `USDZ-SPEC.md`、`chassis-v1.schema.json` 与真实最小 USDZ 样件校验器。
+- **O02** `ChassisProvider`（`Parametric` + `USDZ`）正式精模渲染管线与无损回退。
+- **O03** 原创旗舰精模 `R-04 Studio Reference`（含可编辑源工程与明确授权；未就绪前保持 `Pending`）。
+- **O04** 数据驱动社区扩展模板（`StarterTheme` / `StarterCassette` / `StarterChassis`）与完整开发者文档。
+- **O05** 逐文件 `PROVENANCE.json` / `ASSET-MANIFEST.json`、固定第三方上游 SHA、`PRIVACY.md` / `SECURITY.md` 审计。
+- **O06** GitHub Actions CI 工作流与白名单干净目录复建发布脚本 `Scripts/verify-release.sh`。
+- **O07** 真机 14 项验收矩阵（D01–D14：真 Apple Music DRM、10 分钟锁屏、蓝牙路由、Core Haptics、Core Motion、Pencil、VoiceOver、30 分钟温升）；无真机条件项诚实保留 `Device-Verification Pending`。
+- **O08（Gate C）** 中英文 README、动态演示、Issue/PR 模板与独立授权后的公开 `v1.5.0`（OSS 1.0）发布。
