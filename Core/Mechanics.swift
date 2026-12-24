@@ -93,6 +93,8 @@ struct DeckMechanics {
     private(set) var cassetteMotion: CassetteMotion = .absent
     private(set) var doorAngle: Float = 0
     private(set) var cassetteOffsetY: Float = 56
+    private(set) var cassetteOffsetZ: Float = 0
+    private(set) var cassettePitch: Float = 0
     private(set) var cassetteVisible: Bool = false
 
     // Per-key continuous travel [0..1], latched target, and momentary bounce timer
@@ -122,12 +124,16 @@ struct DeckMechanics {
             doorAngle = 0
             cassetteMotion = .seated(loadInstance: loadInstance)
             cassetteOffsetY = 0
+            cassetteOffsetZ = 0
+            cassettePitch = 0
             pendingDoorClosedLoad = loadInstance
             return [.cassetteSeated, .doorClose]
         }
         doorMotion = .opening(elapsed: 0)
         cassetteMotion = .inserting(elapsed: 0, loadInstance: loadInstance)
-        cassetteOffsetY = 56
+        cassetteOffsetY = 54
+        cassetteOffsetZ = 18
+        cassettePitch = -0.26
         return [.doorOpen]
     }
 
@@ -139,6 +145,8 @@ struct DeckMechanics {
             doorAngle = 0
             cassetteMotion = .absent
             cassetteOffsetY = 56
+            cassetteOffsetZ = 0
+            cassettePitch = 0
             cassetteVisible = false
             events.append(.doorOpen)
             return events
@@ -225,17 +233,24 @@ struct DeckMechanics {
         case .absent:
             cassetteVisible = false
             cassetteOffsetY = 56
+            cassetteOffsetZ = 0
+            cassettePitch = 0
         case .inserting(let elapsed, let loadInstance):
-            // Wait until door opens past halfway, then slide cassette in and seat
-            if doorAngle >= Self.openAngle * 0.65 || doorMotion == .open {
+            // V04 6DoF insertion: wait until door swings open, then arc from front-top (+Z/+Y, pitched) into bay!
+            if doorAngle >= Self.openAngle * 0.60 || doorMotion == .open {
                 let next = elapsed + dt
                 let t = min(next / Self.insertDuration, 1.0)
-                // Smooth slide with tiny seat bounce at the end
                 let eased = 1.0 - pow(1.0 - t, 3.0)
                 let bounce = t > 0.85 ? sin((t - 0.85) / 0.15 * .pi) * 0.8 : 0.0
-                cassetteOffsetY = Float(56.0 * (1.0 - eased) + bounce)
+                cassetteOffsetY = Float(54.0 * (1.0 - eased) + bounce)
+                // Z clears the front door edge early, then seats flush into z=0
+                let zCurve = pow(max(0.0, 1.0 - t * 1.15), 2.0)
+                cassetteOffsetZ = Float(18.0 * zCurve)
+                cassettePitch = Float(-0.26 * pow(1.0 - t, 2.2))
                 if t >= 1.0 {
                     cassetteOffsetY = 0
+                    cassetteOffsetZ = 0
+                    cassettePitch = 0
                     cassetteMotion = .seated(loadInstance: loadInstance)
                     doorMotion = .closing(elapsed: 0, loadInstance: loadInstance)
                     events.append(.cassetteSeated)
@@ -245,15 +260,21 @@ struct DeckMechanics {
             }
         case .seated:
             cassetteOffsetY = 0
+            cassetteOffsetZ = 0
+            cassettePitch = 0
             cassetteVisible = true
         case .ejecting(let elapsed):
             if doorAngle >= Self.openAngle * 0.55 || doorMotion == .open {
                 let next = elapsed + dt
                 let t = min(next / Self.ejectDuration, 1.0)
-                cassetteOffsetY = Float(56.0 * (t * t))
+                cassetteOffsetY = Float(54.0 * (t * t))
+                cassetteOffsetZ = Float(16.0 * sin(t * .pi * 0.7))
+                cassettePitch = Float(-0.22 * t)
                 if t >= 1.0 {
                     cassetteMotion = .absent
                     cassetteVisible = false
+                    cassetteOffsetZ = 0
+                    cassettePitch = 0
                     doorMotion = .closing(elapsed: 0, loadInstance: nil)
                 } else {
                     cassetteMotion = .ejecting(elapsed: next)

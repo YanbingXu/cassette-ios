@@ -31,8 +31,14 @@ struct StudyUniforms {
     // x: themeID (0=T01 Silver, 1=B02 Blue-Silver, 2=C03 Transparent)
     // y: headEngage [0..1] (magnetic head & pinch roller travel)
     // z: hasCoverArt (0 or 1)
-    // w: reserved
+    // w: cassettePitchRad (V04 6DoF tilt during insertion/ejection)
     float4 extra;
+    // V04/V05: x: cassetteOffsetZ (mm), y: pitchSin, z: pitchCos, w: reserved
+    float4 cameraPose;
+    // V05: Meshing drive train angles: x=leftGear, y=idlerGear, z=rightGear, w=flywheel
+    float4 driveAngles;
+    // V06: Custom cassette shell linear RGB (xyz) + active flag (w)
+    float4 shellColor;
 };
 
 struct PanelVarying {
@@ -75,12 +81,21 @@ static float3 rotateZ(float3 v, float angle) {
 }
 
 static float4 projectPoint(float3 pos, constant StudyUniforms &u) {
-    float sine = u.view.x;
-    float cosine = u.view.z;
+    float sinY = u.view.x;
+    float cosY = u.view.z;
+    float sinP = u.cameraPose.y;
+    float cosP = u.cameraPose.z > 0.001 ? u.cameraPose.z : 1.0;
+
     float3 shifted = pos - float3(0.0, 0.0, 3.0);
-    float x = cosine * shifted.x - sine * shifted.z;
-    float depth = dot(shifted, u.view.xyz);
-    return float4(x * u.screen.x, shifted.y * u.screen.y, 0.5 - depth / 170.0, 1.0);
+    // Apply yaw then gentle pitch orbit for 3D inspection
+    float rx = cosY * shifted.x - sinY * shifted.z;
+    float rz1 = sinY * shifted.x + cosY * shifted.z;
+    float ry = cosP * shifted.y - sinP * rz1;
+    float depth = sinP * shifted.y + cosP * rz1;
+
+    // V01/V02 subtle perspective foreshortening (~24 deg studio lens) so open doors & 6DoF cassettes have true depth!
+    float persp = 1.0 / max(0.55, 1.0 - depth / 480.0);
+    return float4(rx * u.screen.x * persp, ry * u.screen.y * persp, 0.5 - depth / 170.0, 1.0);
 }
 
 vertex PanelVarying materialStudyVertex(
@@ -122,22 +137,27 @@ vertex PanelVarying materialStudyVertex(
         nrm = rotateZ(nrm, -u.reelState.w);
     }
 
-    // Internal drive gears rotate with reels (visible in C-03 Transparent Edition)
+    // V05: Physically meshing internal drive train (14T : 11T : 14T + flywheel)
     if (part == 14) {
-        float2 center = float2(-24.0, -10.5);
-        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.reelState.z * 0.75);
+        float2 center = float2(-15.0, -9.5);
+        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.driveAngles.x);
         pos = float3(center + rot.xy, rot.z);
-        nrm = rotateZ(nrm, u.reelState.z * 0.75);
-    } else if (part == 15) {
-        float2 center = float2(24.0, -10.5);
-        float3 rot = rotateZ(float3(pos.xy - center, pos.z), -u.reelState.w * 0.75);
-        pos = float3(center + rot.xy, rot.z);
-        nrm = rotateZ(nrm, -u.reelState.w * 0.75);
+        nrm = rotateZ(nrm, u.driveAngles.x);
     } else if (part == 18) {
-        float2 center = float2(0.0, -11.5);
-        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.reelState.z * 1.15);
+        float2 center = float2(0.0, -9.5);
+        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.driveAngles.y);
         pos = float3(center + rot.xy, rot.z);
-        nrm = rotateZ(nrm, u.reelState.z * 1.15);
+        nrm = rotateZ(nrm, u.driveAngles.y);
+    } else if (part == 15) {
+        float2 center = float2(15.0, -9.5);
+        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.driveAngles.z);
+        pos = float3(center + rot.xy, rot.z);
+        nrm = rotateZ(nrm, u.driveAngles.z);
+    } else if (part == 19) {
+        float2 center = float2(31.0, -9.5);
+        float3 rot = rotateZ(float3(pos.xy - center, pos.z), u.driveAngles.w);
+        pos = float3(center + rot.xy, rot.z);
+        nrm = rotateZ(nrm, u.driveAngles.w);
     }
 
     // Magnetic head + pinch roller slide up toward tape strip when engaged
@@ -145,9 +165,16 @@ vertex PanelVarying materialStudyVertex(
         pos.y += u.extra.y * 2.6;
     }
 
-    // Cassette vertical insertion/ejection travel
+    // V04: Full 6DoF cassette insertion/ejection (Y travel + Z arc + X pitch tilt!)
     if (isCassette) {
+        float pitch = u.extra.w;
+        if (abs(pitch) > 0.0001) {
+            float3 pivot = float3(0.0, 15.2, 6.0);
+            pos = pivot + rotateX(pos - pivot, pitch);
+            nrm = rotateX(nrm, pitch);
+        }
         pos.y += u.params.z;
+        pos.z += u.cameraPose.x;
     }
 
     // Door hinge rotation around (0, 42, 4.4): negative X-rotation swings bottom OUTWARD (+Z) toward viewer!
@@ -361,9 +388,13 @@ fragment float4 materialStudyFragment(
         glassColor = pbrNeutralToneMapping(glassColor * exposure);
         return float4(glassColor, clamp(0.24 + rim * 0.52, 0.22, 0.82));
     }
-    case 4:
-        color = float3(0.17, 0.095, 0.052) * light + sampleStudioIBL(rEnv, 0.48, envSpec, envDiff) * 0.025;
+    case 4: {
+        // V06: Custom cassette shell material on cassette body; dark iron-oxide tape on rotating tape packs!
+        float3 baseCol = (input.part == 2 && u.shellColor.w > 0.5) ? u.shellColor.rgb : float3(0.17, 0.095, 0.052);
+        float fresnel = 0.04 + 0.10 * pow(1.0 - NoV, 3.5);
+        color = baseCol * light + sampleStudioIBL(rEnv, 0.42, envSpec, envDiff) * fresnel;
         break;
+    }
     case 5:
         color = float3(0.74, 0.66, 0.52) * light + sampleStudioIBL(rEnv, 0.35, envSpec, envDiff) * 0.08;
         break;

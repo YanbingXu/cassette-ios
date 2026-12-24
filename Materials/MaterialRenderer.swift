@@ -32,16 +32,22 @@ final class MaterialRenderer {
         var keyTravelA: SIMD4<Float>
         var keyTravelB: SIMD4<Float>
         var extra: SIMD4<Float>
+        var cameraPose: SIMD4<Float>
+        var driveAngles: SIMD4<Float>
+        var shellColor: SIMD4<Float>
     }
 
     struct RenderState {
         var yaw: Float = 0
+        var pitch: Float = 0
         var hasWindow: Bool = true
         var shadingMode: ShadingMode = .anisotropicGGX
         var theme: ChassisTheme = .t01Silver
         var envRotation: simd_float4x4 = matrix_identity_float4x4
         var doorAngle: Float = 0
         var cassetteOffsetY: Float = 0
+        var cassetteOffsetZ: Float = 0
+        var cassettePitch: Float = 0
         var cassetteVisible: Bool = true
         var supplyRadiusScale: Float = 1.0
         var takeUpRadiusScale: Float = 1.0
@@ -51,6 +57,7 @@ final class MaterialRenderer {
         var ledState: Float = 1.0 // 0=off, 1=ready, 2=playing, 3=jammed
         var headEngage: Float = 0.0
         var hasCoverArt: Bool = false
+        var shellStyle: CassetteShellStyle = .classicBrown
         var exposure: Float = 1.05
     }
 
@@ -216,18 +223,24 @@ final class MaterialRenderer {
 
         let aspect = Float(size.width) / Float(max(size.height, 1))
         let halfHeight = max(68, 61 / aspect)
-        let angle = state.yaw * .pi / 180
+        let yawRad = state.yaw * .pi / 180
+        let pitchRad = state.pitch * .pi / 180
         let k = state.keyTravels + Array(repeating: 0, count: max(0, 6 - state.keyTravels.count))
+        let drive = DriveTrainKinematics.compute(supplyAngle: state.supplyAngle, takeUpAngle: state.takeUpAngle)
+        let shellRGB = state.shellStyle.shellRGB
 
         var uniforms = StudyUniforms(
             screen: SIMD4<Float>(1 / (aspect * halfHeight), 1 / halfHeight, 0, 0),
-            view: SIMD4<Float>(sin(angle), 0, cos(angle), 0),
+            view: SIMD4<Float>(sin(yawRad), 0, cos(yawRad), 0),
             envRotation: state.envRotation,
             params: SIMD4<Float>(Float(state.shadingMode.rawValue), state.doorAngle, state.cassetteOffsetY, state.ledState),
             reelState: SIMD4<Float>(state.supplyRadiusScale, state.takeUpRadiusScale, state.supplyAngle, state.takeUpAngle),
             keyTravelA: SIMD4<Float>(k[0], k[1], k[2], k[3]),
             keyTravelB: SIMD4<Float>(k[4], k[5], state.cassetteVisible ? 1.0 : 0.0, state.exposure),
-            extra: SIMD4<Float>(Float(state.theme.rawValue), state.headEngage, state.hasCoverArt ? 1.0 : 0.0, 0)
+            extra: SIMD4<Float>(Float(state.theme.rawValue), state.headEngage, state.hasCoverArt ? 1.0 : 0.0, state.cassettePitch),
+            cameraPose: SIMD4<Float>(state.cassetteOffsetZ, sin(pitchRad), cos(pitchRad), 0),
+            driveAngles: SIMD4<Float>(drive.leftGearAngle, drive.idlerGearAngle, drive.rightGearAngle, drive.flywheelAngle),
+            shellColor: SIMD4<Float>(shellRGB.x, shellRGB.y, shellRGB.z, 1.0)
         )
         let uniformBuffer = uniformSlots[currentSlot]
         memcpy(uniformBuffer.contents(), &uniforms, MemoryLayout<StudyUniforms>.stride)

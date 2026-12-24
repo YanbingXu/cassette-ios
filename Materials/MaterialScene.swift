@@ -37,9 +37,11 @@ struct MaterialScene {
     static let doorHinge = SIMD3<Float>(0, 42, 4.4)
     static let leftReelCenter = SIMD3<Float>(-15, 13, 6.45)
     static let rightReelCenter = SIMD3<Float>(15, 13, 6.45)
-    static let leftGearCenter = SIMD3<Float>(-24, -10.5, 2.2)
-    static let rightGearCenter = SIMD3<Float>(24, -10.5, 2.2)
-    static let middleGearCenter = SIMD3<Float>(0, -11.5, 2.1)
+    // V05: Exact pitch-circle meshing gear train (15.0 mm center-to-center = 8.4 + 6.6 mm!)
+    static let leftGearCenter = SIMD3<Float>(-15.0, -9.5, 2.2)
+    static let middleGearCenter = SIMD3<Float>(0.0, -9.5, 2.2)
+    static let rightGearCenter = SIMD3<Float>(15.0, -9.5, 2.2)
+    static let flywheelCenter = SIMD3<Float>(31.0, -9.5, 1.55)
 
     enum Surface: UInt32 {
         case aluminum = 0
@@ -77,6 +79,7 @@ struct MaterialScene {
         case headAssembly = 16
         case frontShell = 17
         case middleGear = 18
+        case flywheel = 19
     }
 
     enum KeyLayout {
@@ -99,14 +102,22 @@ struct MaterialScene {
     init(layout: KeyLayout = .sixKey) {
         self.layout = layout
 
-        // 1. Rear body & internal dark PCB/mechanical backing (visible in C-03 Transparent Edition)
+        // 1. Rear body, side volume dial trim & internal dark studio PCB (visible in C-03 Transparent Edition)
         plate(.plastic, part: .chassis, x: 0, y: 0, z: -4.2, width: 108, height: 117, depth: 7.4, radius: 8, bevel: 1.6)
+        plate(.chrome, part: .chassis, x: 54.4, y: 18.0, z: -1.5, width: 2.2, height: 18.0, depth: 3.4, radius: 0.9, bevel: 0.35, cornerSegments: 3, bevelSteps: 1)
         plate(.copperPCB, part: .chassis, x: 0, y: -4.0, z: 0.4, width: 92, height: 96, depth: 1.4, radius: 5, bevel: 0.4)
+        // PCB IC packages & brass standoffs for authentic C-03 interior depth
+        plate(.plastic, part: .chassis, x: -29.0, y: -2.0, z: 1.35, width: 9.0, height: 6.5, depth: 0.7, radius: 0.6, bevel: 0.15, cornerSegments: 2, bevelSteps: 1)
+        plate(.plastic, part: .chassis, x: -29.0, y: -14.0, z: 1.35, width: 7.5, height: 5.5, depth: 0.7, radius: 0.6, bevel: 0.15, cornerSegments: 2, bevelSteps: 1)
+        plate(.rubber, part: .chassis, x: 8.0, y: -9.5, z: 1.35, width: 48.0, height: 1.6, depth: 0.45, radius: 0.6, bevel: 0.1, cornerSegments: 2, bevelSteps: 1)
 
-        // Internal mechanical drive gears (rotate with reels, clearly visible in C-03 Transparent Edition)
-        gear(x: Self.leftGearCenter.x, y: Self.leftGearCenter.y, z: Self.leftGearCenter.z, radius: 9.2, teeth: 12, part: .leftGear)
-        gear(x: Self.rightGearCenter.x, y: Self.rightGearCenter.y, z: Self.rightGearCenter.z, radius: 9.2, teeth: 12, part: .rightGear)
-        gear(x: Self.middleGearCenter.x, y: Self.middleGearCenter.y, z: Self.middleGearCenter.z, radius: 6.4, teeth: 10, part: .middleGear)
+        // V05: Physically meshing 3-gear drive train + heavy chrome flywheel (14T : 11T : 14T exact pitch touch)
+        gear(x: Self.leftGearCenter.x, y: Self.leftGearCenter.y, z: Self.leftGearCenter.z, radius: 8.4, teeth: 14, part: .leftGear)
+        gear(x: Self.middleGearCenter.x, y: Self.middleGearCenter.y, z: Self.middleGearCenter.z, radius: 6.6, teeth: 11, part: .middleGear)
+        gear(x: Self.rightGearCenter.x, y: Self.rightGearCenter.y, z: Self.rightGearCenter.z, radius: 8.4, teeth: 14, part: .rightGear)
+        plate(.chrome, part: .flywheel, x: Self.flywheelCenter.x, y: Self.flywheelCenter.y, z: Self.flywheelCenter.z, width: 17.6, height: 17.6, depth: 1.0, radius: 8.8, bevel: 0.25, cornerSegments: 6, bevelSteps: 1)
+        plate(.engraving, part: .flywheel, x: Self.flywheelCenter.x, y: Self.flywheelCenter.y, z: Self.flywheelCenter.z + 0.55, width: 4.2, height: 4.2, depth: 0.25, radius: 2.1, bevel: 0.1, cornerSegments: 3, bevelSteps: 1)
+        plate(.plastic, part: .flywheel, x: Self.flywheelCenter.x + 4.8, y: Self.flywheelCenter.y, z: Self.flywheelCenter.z + 0.55, width: 2.2, height: 2.2, depth: 0.25, radius: 1.1, bevel: 0.1, cornerSegments: 3, bevelSteps: 1)
 
         // 2. Front metal plate (opaque in T-01 / B-02; swapped with translucent polycarbonate shell in C-03)
         let frontPlateMesh = Self.roundedPlate(
@@ -148,12 +159,15 @@ struct MaterialScene {
         plate(.plastic, part: .chassis, x: -37.5, y: -13.5, z: 5.05, width: 5.2, height: 5.2, depth: 0.8, radius: 2.6, bevel: 0.3)
         plate(.led, part: .statusLED, x: -37.5, y: -13.5, z: 5.35, width: 3.4, height: 3.4, depth: 0.5, radius: 1.7, bevel: 0.2)
 
-        // 4. Cassette shell, 59x10.6mm label strip (exact 5.566:1 ratio for 1:1 album cover + title), tape strip & dynamic reels
-        plate(.tape, part: .cassetteBody, x: 0, y: 15.2, z: 5.8, width: 63, height: 31.6, depth: 0.8, radius: 3, bevel: 0.3)
-        plate(.orange, part: .cassetteBody, x: 0, y: 24.4, z: 6.08, width: 59, height: 10.6, depth: 0.58, radius: 1.0, bevel: 0.20)
-        plate(.engraving, part: .cassetteBody, x: 0, y: 11.8, z: 6.12, width: 52, height: 13.6, depth: 0.5, radius: 4.2, bevel: 0.24)
+        // 4. Cassette shell (with 5 micro-screws), 59x10.6mm label strip, tape strip & dynamic reels
+        plate(.tape, part: .cassetteBody, x: 0, y: 15.2, z: 5.8, width: 63, height: 31.6, depth: 0.95, radius: 3, bevel: 0.35)
+        for (csx, csy) in [(-28.5 as Float, 28.5 as Float), (28.5, 28.5), (-28.5, 2.2), (28.5, 2.2), (0.0, 2.8)] {
+            plate(.chrome, part: .cassetteBody, x: csx, y: csy, z: 6.28, width: 1.5, height: 1.5, depth: 0.2, radius: 0.75, bevel: 0.06, cornerSegments: 2, bevelSteps: 1)
+        }
+        plate(.orange, part: .cassetteBody, x: 0, y: 24.4, z: 6.14, width: 59, height: 10.6, depth: 0.58, radius: 1.0, bevel: 0.20)
+        plate(.engraving, part: .cassetteBody, x: 0, y: 11.8, z: 6.16, width: 52, height: 13.6, depth: 0.5, radius: 4.2, bevel: 0.24)
         // Exposed tape strip running along bottom edge of cassette
-        plate(.tape, part: .cassetteBody, x: 0, y: 1.1, z: 6.15, width: 44, height: 1.8, depth: 0.35, radius: 0.4, bevel: 0.08)
+        plate(.tape, part: .cassetteBody, x: 0, y: 1.1, z: 6.18, width: 44, height: 1.8, depth: 0.35, radius: 0.4, bevel: 0.08)
 
         reel(x: Self.leftReelCenter.x, y: Self.leftReelCenter.y, defaultRadius: 7.05, packPart: .supplyTapePack, hubPart: .supplyHub)
         reel(x: Self.rightReelCenter.x, y: Self.rightReelCenter.y, defaultRadius: 5.6, packPart: .takeUpTapePack, hubPart: .takeUpHub)
