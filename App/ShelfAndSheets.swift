@@ -212,6 +212,7 @@ private struct AlbumCassetteCard: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("shelf.card.\(tape.id)")
     }
 
     @ViewBuilder
@@ -242,6 +243,7 @@ struct TapeShelfSheet: View {
     @State private var searchText = ""
     @State private var viewMode = 0 // 0 = Carousel, 1 = Grid, 2 = List
     @State private var showFileImporter = false
+    @State private var showAppleMusicBrowser = false
     @State private var pendingCandidates: [ImportCandidate] = []
     @State private var showImportPreview = false
     @State private var isProbingFiles = false
@@ -407,14 +409,27 @@ struct TapeShelfSheet: View {
                     .pickerStyle(.segmented)
                     .frame(width: 190)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showAppleMusicBrowser = true
+                    } label: {
+                        Image(systemName: "music.note")
+                    }
+                    .accessibilityLabel("Apple Music")
+                    .accessibilityIdentifier("shelf.btn.applemusic")
+
                     Button {
                         importError = nil
                         showFileImporter = true
                     } label: {
                         Label(controller.tr("btn.import"), systemImage: "plus")
                     }
+                    .accessibilityIdentifier("shelf.btn.import")
                 }
+            }
+            .sheet(isPresented: $showAppleMusicBrowser) {
+                AppleMusicBrowserSheet(controller: controller)
+                    .preferredColorScheme(.dark)
             }
             .fileImporter(
                 isPresented: $showFileImporter,
@@ -604,6 +619,7 @@ struct TrackListSheet: View {
                                     }
                                 }
                             }
+                            .accessibilityIdentifier("tracks.row.\(index)")
                         }
                     }
                 }
@@ -666,7 +682,9 @@ struct SettingsAndDiagnosticsSheet: View {
                     Toggle(controller.tr("settings.reflection"), isOn: $controller.dynamicReflectionEnabled)
                     Toggle(controller.tr("settings.sfx"), isOn: $controller.mechanicalSFXEnabled)
                     Toggle(controller.tr("settings.static_noise"), isOn: $controller.staticNoiseEnabled)
+                        .accessibilityIdentifier("settings.toggle.hiss")
                     Toggle(controller.tr("settings.tape_dsp"), isOn: $controller.tapeDSPEnabled)
+                        .accessibilityIdentifier("settings.toggle.dsp")
                     Toggle(controller.tr("settings.haptics"), isOn: $controller.hapticsEnabled)
                     Toggle(controller.tr("settings.aniso"), isOn: $controller.anisotropicShading)
                     Toggle(controller.tr("settings.skip_anim"), isOn: $controller.skipLongAnimations)
@@ -674,8 +692,8 @@ struct SettingsAndDiagnosticsSheet: View {
 
                 Section(controller.tr("settings.form_factor")) {
                     Toggle(controller.tr("settings.foldable"), isOn: $controller.foldableSimulatorEnabled)
+                        .accessibilityIdentifier("settings.toggle.foldable")
                     Toggle(controller.tr("settings.auto_play_close"), isOn: $controller.autoPlayOnClose)
-                    Toggle(controller.tr("settings.mock_am"), isOn: $controller.includeMockAppleMusic)
                 }
 
                 if !controller.motion.sensorAvailable && controller.dynamicReflectionEnabled {
@@ -695,14 +713,18 @@ struct SettingsAndDiagnosticsSheet: View {
                     }
                 }
 
-                Section(controller.tr("settings.engineering")) {
-                    NavigationLink(controller.tr("settings.material_study")) {
-                        MaterialStudyScreen()
-                            .navigationTitle(controller.tr("settings.material_study"))
-                    }
-                    NavigationLink(controller.tr("settings.audio_probe")) {
-                        ProbeScreen()
-                            .navigationTitle(controller.tr("settings.audio_probe"))
+                Section {
+                    DisclosureGroup(controller.tr("settings.engineering")) {
+                        Toggle(controller.tr("settings.mock_am"), isOn: $controller.includeMockAppleMusic)
+                            .accessibilityIdentifier("settings.toggle.mockam")
+                        NavigationLink(controller.tr("settings.material_study")) {
+                            MaterialStudyScreen()
+                                .navigationTitle(controller.tr("settings.material_study"))
+                        }
+                        NavigationLink(controller.tr("settings.audio_probe")) {
+                            ProbeScreen()
+                                .navigationTitle(controller.tr("settings.audio_probe"))
+                        }
                     }
                 }
             }

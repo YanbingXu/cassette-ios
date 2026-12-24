@@ -27,11 +27,13 @@ final class PlayerController: ObservableObject {
     private(set) var renderState = MaterialRenderer.RenderState()
     private(set) var ribbonVertices: [MaterialRenderer.RibbonVertex] = []
     private(set) var activeCoverImage: CGImage?
+    private(set) var activeCoverRevision: Int = 0
     private(set) var labelCacheKey: MaterialRenderer.LabelCacheKey?
     @Published private(set) var renderTick: UInt64 = 0
 
-    // Cached extracted covers for user-imported local albums so the shelf shows real album art!
-    @Published private(set) var importedCovers: [String: CGImage] = [:]
+    // S07: Bounded-memory artwork cache with explicit source/revision identity (eliminates P1-D cache collisions!)
+    let artworkRepository = ArtworkRepository(maxEntries: 32)
+    let mockCatalogClient = MockMusicCatalogClient()
 
     // v1.2 Theme, Language, Foldable & Realism settings
     @Published var theme: ChassisTheme = .t01Silver {
@@ -110,29 +112,32 @@ final class PlayerController: ObservableObject {
     private var manualWindAngle: Float = 0
     private var checkpointTask: Task<Void, Never>?
     private var coverTask: Task<Void, Never>?
+    // S04: Serialized active provider task so rapid A->B->A cancels prior in-flight start/seek!
+    private var activeProviderTask: Task<Void, Never>?
     private var ratchetAccumulator: Float = 0
 
     func tr(_ key: String) -> String { L10n.t(key, lang: language) }
 
+    /// Current track's elapsed playback time (distinct from whole-tape `displayPosition`, S07).
+    var currentTrackElapsed: Double {
+        if deck.previewPosition != nil {
+            let mapped = deck.mapTapePosition(deck.previewPosition ?? 0)
+            return mapped.offset
+        }
+        return deck.offset
+    }
+
+    /// Current track's known duration, or nil if unknown (S04 / S07).
+    var currentTrackDuration: Double? {
+        guard deck.optionalDurations.indices.contains(deck.track) else {
+            return activeTape?.tracks.indices.contains(deck.track) == true ? activeTape?.tracks[deck.track].duration : nil
+        }
+        return deck.optionalDurations[deck.track]
+    }
+
     /// Returns the best available 1:1 album cover CGImage for any tape (built-in art, extracted ID3/MP4 art, or stylized fallback).
     func coverImage(for tape: TapeRecord) -> CGImage? {
-        if let extracted = importedCovers[tape.id] {
-            return extracted
-        }
-        if let style = tape.builtInCoverStyle {
-            return ArtworkGenerator.builtInCover(
-                style: style,
-                title: tape.title,
-                artist: tape.artist.isEmpty ? "TAPE LAB" : tape.artist,
-                accentHex: tape.accentHex
-            )
-        }
-        return ArtworkGenerator.fallbackCover(
-            tapeID: tape.id,
-            title: tape.title,
-            artist: tape.artist.isEmpty ? "LOCAL TAPE" : tape.artist,
-            accentHex: tape.accentHex
-        )
+        artworkRepository.resolveImmediate(for: tape)?.image
     }
 
     var needsContinuousRendering: Bool {
@@ -175,9 +180,18 @@ final class PlayerController: ObservableObject {
     }
 
     init() {
+        applyLaunchArgumentsIfNeeded()
         setupCallbacks()
         initializeStore()
         startIndependentCheckpointLoop()
+    }
+
+    /// S01: Deterministic launch arguments for isolated XCUITest runs.
+    private func applyLaunchArgumentsIfNeeded() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-CASSETTE_LANG_EN") { language = .en }
+        if args.contains("-CASSETTE_ENABLE_MOCK_AM") { includeMockAppleMusic = true }
+        if args.contains("-CASSETTE_SKIP_ANIM") { skipLongAnimations = true }
     }
 
     private func setupCallbacks() {
@@ -243,21 +257,45 @@ final class PlayerController: ObservableObject {
 
     private func initializeStore() {
         do {
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            let root = docs.appendingPathComponent("CassetteLibrary", isDirectory: true)
+            let args = ProcessInfo.processInfo.arguments
+            let root: URL
+            if args.contains("-CASSETTE_TEST_LIBRARY") {
+                root = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("CassetteUITestLibrary", isDirectory: true)
+                try? FileManager.default.removeItem(at: root)
+            } else {
+                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                    ?? FileManager.default.temporaryDirectory
+                root = docs.appendingPathComponent("CassetteLibrary", isDirectory: true)
+            }
             let store = try LibraryStore(rootURL: root)
-            let seeds = try TapeAudioEngine.ensureBuiltInAlbums(in: store.tapesRootURL)
-            try store.ensureBuiltInTapes(seeds)
             self.store = store
             rebuildTapeList()
-            preloadImportedCovers()
 
-            if let lastID = store.index.activeTapeID,
-               let savedTape = tapes.first(where: { $0.id == lastID }) {
-                selectTape(savedTape, silentRestore: true)
-            } else if let firstTape = tapes.first {
-                selectTape(firstTape, silentRestore: true)
+            // S03: Generate built-in stereo album audio OFF MainActor so cold launch never stalls UI!
+            let tapesRoot = store.tapesRootURL
+            Task.detached(priority: .userInitiated) { [weak self] in
+                do {
+                    let seeds = try TapeAudioEngine.ensureBuiltInAlbums(in: tapesRoot)
+                    try store.ensureBuiltInTapes(seeds)
+                    await MainActor.run { [weak self] in
+                        guard let self else { return }
+                        self.rebuildTapeList()
+                        self.preloadImportedCovers()
+                        if self.activeTape == nil {
+                            if let lastID = store.index.activeTapeID,
+                               let savedTape = self.tapes.first(where: { $0.id == lastID }) {
+                                self.selectTape(savedTape, silentRestore: true)
+                            } else if let firstTape = self.tapes.first {
+                                self.selectTape(firstTape, silentRestore: true)
+                            }
+                        }
+                    }
+                } catch {
+                    await MainActor.run { [weak self] in
+                        self?.errorBanner = "初始化磁带库失败：\(error.localizedDescription)"
+                    }
+                }
             }
         } catch {
             errorBanner = "初始化磁带库失败：\(error.localizedDescription)"
@@ -267,13 +305,15 @@ final class PlayerController: ObservableObject {
     private func preloadImportedCovers() {
         guard let store else { return }
         let userTapes = store.index.tapes.filter { !$0.isBuiltInDemo && $0.builtInCoverStyle == nil }
-        for tape in userTapes {
-            guard let firstTrack = tape.tracks.first else { continue }
-            let url = store.trackURL(tapeID: tape.id, track: firstTrack)
-            Task.detached(priority: .utility) { [weak self] in
+        // S07: Bounded background extraction (sequential task avoids unbounded concurrent AVURLAsset fanout)
+        Task.detached(priority: .utility) { [weak self] in
+            for tape in userTapes.prefix(16) {
+                guard let firstTrack = tape.tracks.first else { continue }
+                let url = store.trackURL(tapeID: tape.id, track: firstTrack)
                 if let img = await Self.extractEmbeddedArtwork(from: url) {
                     await MainActor.run { [weak self] in
-                        self?.importedCovers[tape.id] = img
+                        _ = self?.artworkRepository.storeEmbedded(tapeID: tape.id, image: img)
+                        self?.objectWillChange.send()
                     }
                 }
             }
@@ -349,6 +389,9 @@ final class PlayerController: ObservableObject {
         errorBanner = nil
         foldable.revokeClosePlayIntent()
         if activeTape?.id == tape.id && phase != .empty && phase != .failed { return }
+        // S06 / P1-C: Reset temporary manual winding angle on every tape load change!
+        manualWindAngle = 0
+        activeProviderTask?.cancel()
         if phase != .empty {
             if phase == .playing, let pos = activeProvider.readPosition() {
                 deck.updatePosition(pos.ticket, track: pos.track, offset: pos.offset, hostTime: pos.hostTime)
@@ -403,18 +446,18 @@ final class PlayerController: ObservableObject {
 
     private func loadCoverAsync(for tape: TapeRecord, loadInstance: UInt64) {
         coverTask?.cancel()
-        // Immediately show built-in / cached / fallback cover so the 3D cassette ALWAYS has rich artwork!
-        let immediate = coverImage(for: tape)
-        activeCoverImage = immediate
-        renderState.hasCoverArt = (immediate != nil)
+        // Immediately show built-in / cached / fallback cover with explicit revision identity (S07 / P1-D)
+        let entry = artworkRepository.resolveImmediate(for: tape)
+        activeCoverImage = entry?.image
+        activeCoverRevision = entry?.revision ?? 0
+        renderState.hasCoverArt = (entry != nil)
         refreshLabelCacheKey()
         requestRender()
 
-        // If user-imported local tape, also asynchronously extract embedded ID3/MP4 album art
         guard tape.sourceType.capabilities.supportsCoverRecomposite,
               tape.sourceType == .local,
               tape.builtInCoverStyle == nil,
-              importedCovers[tape.id] == nil,
+              !artworkRepository.hasEmbedded(tapeID: tape.id),
               let firstTrack = tape.tracks.first,
               let url = store?.trackURL(tapeID: tape.id, track: firstTrack) else { return }
 
@@ -423,9 +466,11 @@ final class PlayerController: ObservableObject {
             guard !Task.isCancelled, let extracted else { return }
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.importedCovers[tape.id] = extracted
+                let stored = self.artworkRepository.storeEmbedded(tapeID: tape.id, image: extracted)
+                self.objectWillChange.send()
                 guard self.deck.load == loadInstance, self.activeTape?.id == tape.id else { return }
-                self.activeCoverImage = extracted
+                self.activeCoverImage = stored.image
+                self.activeCoverRevision = stored.revision
                 self.renderState.hasCoverArt = true
                 self.refreshLabelCacheKey()
                 self.updateNowPlaying()
@@ -439,7 +484,7 @@ final class PlayerController: ObservableObject {
         labelCacheKey = MaterialRenderer.LabelCacheKey(
             sourceType: activeTape?.sourceType ?? .local,
             tapeID: activeTape?.id ?? "empty",
-            artworkVersion: (activeTape?.artworkVersion ?? 1) + (activeCoverImage != nil ? 1000 : 0),
+            artworkVersion: (activeTape?.artworkVersion ?? 1) * 10_000 + activeCoverRevision,
             theme: theme,
             title: title
         )
@@ -494,7 +539,8 @@ final class PlayerController: ObservableObject {
         if let firstTrack = record.tracks.first {
             let url = store.trackURL(tapeID: record.id, track: firstTrack)
             if let img = await Self.extractEmbeddedArtwork(from: url) {
-                importedCovers[record.id] = img
+                _ = artworkRepository.storeEmbedded(tapeID: record.id, image: img)
+                objectWillChange.send()
             }
         }
         return record
@@ -529,7 +575,7 @@ final class PlayerController: ObservableObject {
         }
         do {
             try store?.deleteTape(id: id)
-            importedCovers.removeValue(forKey: id)
+            artworkRepository.remove(tapeID: id)
             rebuildTapeList()
             requestRender()
         } catch {
@@ -649,11 +695,14 @@ final class PlayerController: ObservableObject {
         feedback.handle(mechanics.triggerMomentaryPress(.eject))
         let effects = deck.eject()
         if !effects.isEmpty {
+            manualWindAngle = 0
+            activeProviderTask?.cancel()
             // P0-04: Apply eject effects (including .saveResume) BEFORE clearing activeTape = nil!
             apply(effects)
             try? store?.setActiveTape(id: nil)
             activeTape = nil
             activeCoverImage = nil
+            activeCoverRevision = 0
             refreshLabelCacheKey()
             updateNowPlaying()
             requestRender()
@@ -698,6 +747,13 @@ final class PlayerController: ObservableObject {
         if wasIdle && (phase == .ready || phase == .paused) {
             pressPlay()
         }
+    }
+
+    /// S07: Scrub to a normalized whole-tape fraction [0, 1] when duration is known.
+    func seekToTapeFraction(_ fraction: Double) {
+        guard !hasUnknownDuration, totalDuration > 0, fraction.isFinite else { return }
+        let clamped = min(max(0, fraction), 1)
+        apply(deck.seekToTapePosition(clamped * totalDuration))
     }
 
     // MARK: - Per-Frame Update
@@ -790,6 +846,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func apply(_ effects: [Deck.Effect]) {
+        let phaseBefore = deck.phase
         for effect in effects {
             switch effect {
             case .prepare(let ticket):
@@ -801,32 +858,46 @@ final class PlayerController: ObservableObject {
                 let resolver: (TrackRecord) -> URL = { [weak self] tr in
                     self?.store?.trackURL(tapeID: tape.id, track: tr) ?? URL(fileURLWithPath: "/dev/null")
                 }
-                Task { @MainActor [weak self] in
+                activeProviderTask?.cancel()
+                activeProviderTask = Task { @MainActor [weak self] in
                     guard let self else { return }
                     do {
                         let durations = try await provider.prepare(tape: tape, resolveLocalURL: resolver)
+                        guard !Task.isCancelled, self.deck.load == ticket.load else { return }
                         let savedTrack = tape.resume?.trackIndex ?? 0
                         let savedOffset = tape.resume?.offsetSeconds ?? 0
                         self.deck.preparedOptional(ticket, durations: durations, initialTrack: savedTrack, initialOffset: savedOffset)
+                        PlaybackDiagnostics.shared.record(
+                            source: provider.sourceType, tapeID: tape.id, trackIndex: self.deck.track,
+                            ticket: ticket, phaseBefore: phaseBefore, event: "prepare",
+                            phaseAfter: self.deck.phase, mediaPosition: self.deck.confirmedPosition
+                        )
                         self.syncPublishedState()
                         self.updateNowPlaying()
                         self.requestRender()
                     } catch {
-                        guard self.deck.ticket == ticket else { return }
+                        guard !Task.isCancelled, self.deck.load == ticket.load else { return }
                         self.errorBanner = "无法加载磁带音源：\(error.localizedDescription)"
                         self.deck.preparedOptional(ticket, durations: [])
+                        PlaybackDiagnostics.shared.record(
+                            source: provider.sourceType, tapeID: tape.id, trackIndex: self.deck.track,
+                            ticket: ticket, phaseBefore: phaseBefore, event: "prepare",
+                            phaseAfter: self.deck.phase, mediaPosition: self.deck.confirmedPosition,
+                            result: "error"
+                        )
                         self.syncPublishedState()
                     }
                 }
 
             case .start(let ticket, let track, let offset):
                 let provider = activeProvider
-                Task { @MainActor [weak self] in
+                activeProviderTask?.cancel()
+                activeProviderTask = Task { @MainActor [weak self] in
                     guard let self else { return }
+                    guard !Task.isCancelled, self.deck.ticket == ticket else { return }
                     do {
                         try await provider.start(ticket: ticket, track: track, at: offset)
-                        // P1-06: Only halt stale provider if it is no longer the active playing provider!
-                        if self.deck.ticket != ticket {
+                        if Task.isCancelled || self.deck.ticket != ticket {
                             let isSameActive = (provider.sourceType == self.activeProvider.sourceType)
                                 && (self.phase == .playing || self.phase == .starting || self.phase == .seeking)
                             if !isSameActive {
@@ -835,9 +906,14 @@ final class PlayerController: ObservableObject {
                             return
                         }
                         let followUp = self.deck.playbackStarted(ticket, success: true)
+                        PlaybackDiagnostics.shared.record(
+                            source: provider.sourceType, tapeID: self.activeTape?.id, trackIndex: track,
+                            ticket: ticket, phaseBefore: phaseBefore, event: "start",
+                            phaseAfter: self.deck.phase, mediaPosition: offset
+                        )
                         self.apply(followUp)
                     } catch {
-                        guard self.deck.ticket == ticket else { return }
+                        guard !Task.isCancelled, self.deck.ticket == ticket else { return }
                         self.errorBanner = "播放启动失败：\(error.localizedDescription)"
                         let followUp = self.deck.playbackStarted(ticket, success: false)
                         self.apply(followUp)
@@ -847,11 +923,13 @@ final class PlayerController: ObservableObject {
             case .seek(let ticket, let track, let offset, let resume):
                 let provider = activeProvider
                 if resume {
-                    Task { @MainActor [weak self] in
+                    activeProviderTask?.cancel()
+                    activeProviderTask = Task { @MainActor [weak self] in
                         guard let self else { return }
+                        guard !Task.isCancelled, self.deck.ticket == ticket else { return }
                         do {
                             try await provider.start(ticket: ticket, track: track, at: offset)
-                            if self.deck.ticket != ticket {
+                            if Task.isCancelled || self.deck.ticket != ticket {
                                 let isSameActive = (provider.sourceType == self.activeProvider.sourceType)
                                     && (self.phase == .playing || self.phase == .starting || self.phase == .seeking)
                                 if !isSameActive {
@@ -863,7 +941,7 @@ final class PlayerController: ObservableObject {
                             self.syncPublishedState()
                             self.updateNowPlaying()
                         } catch {
-                            guard self.deck.ticket == ticket else { return }
+                            guard !Task.isCancelled, self.deck.ticket == ticket else { return }
                             self.errorBanner = "定位失败：\(error.localizedDescription)"
                             provider.halt()
                             _ = self.deck.stop()

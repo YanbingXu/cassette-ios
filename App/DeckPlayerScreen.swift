@@ -9,8 +9,7 @@ struct DeckPlayerScreen: View {
     @State private var showShelf = false
     @State private var showTracks = false
     @State private var showSettings = false
-    @State private var lastWindAngle: Double?
-    @State private var activeWindReelLeft: Bool?
+    @State private var windingState = WindingGestureState()
 
     private let studioBG = Color(red: 0.04, green: 0.045, blue: 0.06)
 
@@ -91,23 +90,26 @@ struct DeckPlayerScreen: View {
     }
 
     private var deckHeader: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(ledDotColor)
                         .frame(width: 7, height: 7)
                     Text(controller.activeTape?.title ?? controller.tr("app.title"))
-                        .font(.headline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 Text(controller.statusLabel)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(controller.isJammed ? Color.red : (controller.phase == .playing ? Color.orange : Color.white.opacity(0.62)))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(controller.isJammed ? Color.red : (controller.phase == .playing ? Color.orange : Color.white.opacity(0.66)))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("deck.status")
             }
-            Spacer()
+            Spacer(minLength: 4)
             Menu {
                 ForEach(ChassisTheme.allCases, id: \.self) { t in
                     Button {
@@ -128,18 +130,20 @@ struct DeckPlayerScreen: View {
                 .foregroundStyle(.white)
             }
             .accessibilityLabel(controller.tr("settings.theme"))
+            .accessibilityIdentifier("deck.btn.theme")
 
             Button {
                 showShelf = true
             } label: {
                 Label(controller.tr("btn.shelf"), systemImage: "rectangle.stack.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 11)
                     .frame(minHeight: 34)
                     .background(Color(red: 0.86, green: 0.34, blue: 0.14), in: Capsule())
                     .foregroundStyle(.white)
             }
             .accessibilityLabel(controller.tr("btn.shelf"))
+            .accessibilityIdentifier("deck.btn.shelf")
         }
         .padding(.horizontal, 16)
     }
@@ -196,6 +200,7 @@ struct DeckPlayerScreen: View {
                     .font(.caption.bold())
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
+                    .accessibilityIdentifier("deck.btn.autowind")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -208,57 +213,35 @@ struct DeckPlayerScreen: View {
 
     @ViewBuilder
     private func deckInteractionOverlay(in size: CGSize) -> some View {
-        let w = Double(size.width)
-        let h = Double(size.height)
-        let aspect = w / max(h, 1.0)
-        let halfH = max(68.0, 61.0 / aspect)
-        let halfW = aspect * halfH
-
-        let keyStepX = 14.5 / (2.0 * halfW) * w
-        let keyHeight = max(52.0, 22.0 / (2.0 * halfH) * h)
-        let keyCenterY = (0.5 - (-31.3) / (2.0 * halfH)) * h
+        let proj = DeckProjection(viewSize: size)
+        let keys = proj.sixKeyGeometry()
 
         Direct3DKeyOverlay(
             controller: controller,
-            keyStepX: keyStepX,
-            keyHeight: keyHeight,
-            centerX: w * 0.5,
-            centerY: keyCenterY
+            keyStepX: keys.stepWidth,
+            keyHeight: keys.hitHeight,
+            centerX: keys.centerX,
+            centerY: keys.centerY
         )
 
         if controller.isJammed {
-            let leftCenter = CGPoint(
-                x: (0.5 + (-15.0) / (2.0 * halfW)) * w,
-                y: (0.5 - 13.0 / (2.0 * halfH)) * h
-            )
-            let rightCenter = CGPoint(
-                x: (0.5 + 15.0 / (2.0 * halfW)) * w,
-                y: (0.5 - 13.0 / (2.0 * halfH)) * h
-            )
             Color.clear
                 .frame(width: size.width, height: size.height * 0.62)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 2)
                         .onChanged { value in
-                            let useLeft = activeWindReelLeft ?? (value.startLocation.x < size.width * 0.5)
-                            activeWindReelLeft = useLeft
-                            let center = useLeft ? leftCenter : rightCenter
-                            let dx = Double(value.location.x - center.x)
-                            let dy = Double(value.location.y - center.y)
-                            guard hypot(dx, dy) > 12 else { return }
-                            let angle = atan2(dy, dx)
-                            if let prev = lastWindAngle {
-                                var delta = angle - prev
-                                if delta > .pi { delta -= 2 * .pi }
-                                if delta < -.pi { delta += 2 * .pi }
-                                controller.windReel(deltaRadians: Float(delta))
+                            if let delta = windingState.update(
+                                location: value.location,
+                                startLocation: value.startLocation,
+                                leftCenter: proj.leftReelCenter,
+                                rightCenter: proj.rightReelCenter
+                            ) {
+                                controller.windReel(deltaRadians: delta)
                             }
-                            lastWindAngle = angle
                         }
                         .onEnded { _ in
-                            lastWindAngle = nil
-                            activeWindReelLeft = nil
+                            windingState.reset()
                         }
                 )
         }
@@ -289,9 +272,10 @@ struct DeckPlayerScreen: View {
                         .background(Color.cyan.opacity(0.22), in: Capsule())
                         .foregroundStyle(.cyan)
                 }
-                Text("\(formatTime(controller.displayPosition)) / \(controller.hasUnknownDuration ? "--:--" : formatTime(controller.totalDuration))")
+                let trackDurText = controller.currentTrackDuration.map { formatTime($0) } ?? "--:--"
+                Text("\(formatTime(controller.currentTrackElapsed)) / \(trackDurText)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(controller.isPreviewing ? .orange : .white.opacity(0.8))
+                    .foregroundStyle(controller.isPreviewing ? .orange : .white.opacity(0.88))
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -308,11 +292,30 @@ struct DeckPlayerScreen: View {
                             .frame(width: geo.size.width * progress)
                     }
                 }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onEnded { value in
+                            guard !controller.hasUnknownDuration, geo.size.width > 0 else { return }
+                            let frac = Double(value.location.x / geo.size.width)
+                            controller.seekToTapeFraction(frac)
+                        }
+                )
             }
-            .frame(height: 5)
+            .frame(height: 8)
+            HStack {
+                let count = controller.activeTape?.tracks.count ?? 0
+                Text(count > 0 ? "SIDE A · TRACK \(controller.currentTrackIndex + 1)/\(count)" : "SIDE A")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.45))
+                Spacer()
+                Text("\(controller.tr("lcd.tape_total")) \(formatTime(controller.displayPosition)) / \(controller.hasUnknownDuration ? "--:--" : formatTime(controller.totalDuration))")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.48))
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .background(Color(red: 0.09, green: 0.10, blue: 0.13), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -330,6 +333,7 @@ struct DeckPlayerScreen: View {
                     .frame(minWidth: 68, minHeight: 40)
             }
             .disabled(controller.activeTape == nil)
+            .accessibilityIdentifier("deck.btn.tracks")
 
             Spacer()
 
@@ -341,6 +345,7 @@ struct DeckPlayerScreen: View {
             }
             .disabled(controller.activeTape == nil || controller.isJammed || controller.phase == .failed)
             .tint(.orange)
+            .accessibilityIdentifier("deck.btn.jam")
 
             Spacer()
 
@@ -350,6 +355,7 @@ struct DeckPlayerScreen: View {
                 Label(controller.tr("btn.settings"), systemImage: "slider.horizontal.3")
                     .frame(minWidth: 68, minHeight: 40)
             }
+            .accessibilityIdentifier("deck.btn.settings")
         }
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.white.opacity(0.88))
@@ -393,6 +399,7 @@ private struct Direct3DKeyOverlay: View {
                 onLongPressCancel: { controller.cancelPreview(forward: false) }
             )
             .frame(width: keyStepX, height: keyHeight)
+            .accessibilityIdentifier("deck.key.rew")
 
             Direct3DButtonZone(
                 title: controller.tr("key.play"),
@@ -402,6 +409,7 @@ private struct Direct3DKeyOverlay: View {
                 action: { controller.pressPlay() }
             )
             .frame(width: keyStepX, height: keyHeight)
+            .accessibilityIdentifier("deck.key.play")
 
             Direct3DButtonZone(
                 title: controller.tr("key.pause"),
@@ -411,6 +419,7 @@ private struct Direct3DKeyOverlay: View {
                 action: { controller.togglePause() }
             )
             .frame(width: keyStepX, height: keyHeight)
+            .accessibilityIdentifier("deck.key.pause")
 
             Direct3DButtonZone(
                 title: controller.tr("key.stop"),
@@ -420,6 +429,7 @@ private struct Direct3DKeyOverlay: View {
                 action: { controller.pressStop() }
             )
             .frame(width: keyStepX, height: keyHeight)
+            .accessibilityIdentifier("deck.key.stop")
 
             Direct3DSeekKeyZone(
                 title: controller.tr("key.fwd"),
@@ -430,6 +440,7 @@ private struct Direct3DKeyOverlay: View {
                 onLongPressCancel: { controller.cancelPreview(forward: true) }
             )
             .frame(width: keyStepX, height: keyHeight)
+            .accessibilityIdentifier("deck.key.fwd")
 
             Direct3DButtonZone(
                 title: controller.tr("key.eject"),
@@ -439,6 +450,7 @@ private struct Direct3DKeyOverlay: View {
                 action: { controller.pressEject() }
             )
             .frame(width: keyStepX, height: keyHeight)
+            .accessibilityIdentifier("deck.key.eject")
         }
         .position(x: centerX, y: centerY)
     }

@@ -50,7 +50,9 @@ struct Deck {
     private var command: UInt64 = 0
     private var preparation: Ticket?
     private(set) var durations: [Double] = []
+    private(set) var optionalDurations: [Double?] = []
     private(set) var hasUnknownDuration: Bool = false
+    private(set) var failedTrackIndex: Int? = nil
     private(set) var track = 0
     private(set) var offset = 0.0
     private var sampleHostTime: UInt64?
@@ -167,7 +169,9 @@ struct Deck {
             return
         }
         durations = resolved
+        self.optionalDurations = optionalDurations
         hasUnknownDuration = anyUnknown
+        failedTrackIndex = nil
         if resolved.indices.contains(initialTrack), initialOffset.isFinite {
             track = initialTrack
             offset = min(max(0, initialOffset), resolved[initialTrack])
@@ -245,7 +249,12 @@ struct Deck {
               seconds.isFinite, index >= track else { return }
         guard index > track || seconds >= offset else { return }
         track = index
-        offset = min(seconds, durations[index])
+        // S04 / P1-A: Do NOT clamp unknown-duration tracks to a fake 180s cap!
+        if optionalDurations.indices.contains(index), let knownDur = optionalDurations[index] {
+            offset = min(seconds, knownDur)
+        } else {
+            offset = max(0, seconds)
+        }
         sampleHostTime = hostTime
     }
 
@@ -267,7 +276,7 @@ struct Deck {
 
     mutating func shortSeek(deltaSeconds: Double) -> [Effect] {
         guard phase == .ready || phase == .playing || phase == .paused || phase == .seeking,
-              !durations.isEmpty else { return [] }
+              !durations.isEmpty, !hasUnknownDuration else { return [] }
         let target = min(max(0, confirmedPosition + deltaSeconds), totalDuration)
         return seekToTapePosition(target)
     }
@@ -290,7 +299,7 @@ struct Deck {
     // MARK: - Long-Press Muted Preview (REW / FWD)
 
     mutating func beginPreview(_ direction: PreviewDirection) -> [Effect] {
-        guard phase == .ready || phase == .playing || phase == .paused else { return [] }
+        guard phase == .ready || phase == .playing || phase == .paused, !hasUnknownDuration else { return [] }
         previewRestorePlaying = (phase == .playing)
         previewDirection = direction
         previewPosition = confirmedPosition
@@ -407,16 +416,14 @@ struct Deck {
         return effects
     }
 
-    /// H07: Cross-track scheduling failure preserves resume point and enters `.failed` (does NOT clear resume!).
+    /// H07 / S04: Cross-track scheduling failure preserves the LAST CONFIRMED resume point
+    /// (recording `failedTrackIndex` separately instead of clobbering `track`/`offset`!).
     mutating func crossTrackFailed(_ callback: Ticket, track failedTrack: Int) -> [Effect] {
         guard callback == ticket, phase == .playing else { return [] }
         _ = nextCommand()
         clearPreviewState()
         resumeAfterSeek = false
-        if durations.indices.contains(failedTrack) {
-            track = failedTrack
-            offset = 0
-        }
+        failedTrackIndex = failedTrack
         phase = .failed
         latched = false
         pauseLatched = false

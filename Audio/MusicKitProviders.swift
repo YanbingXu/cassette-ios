@@ -79,7 +79,7 @@ final class MockMusicKitProvider: PlaybackProvider {
     private var baseOffset = 0.0
     private var startWallTime: Date?
 
-    static func sampleCatalogTapes() -> [TapeRecord] {
+    nonisolated static func sampleCatalogTapes() -> [TapeRecord] {
         [
             TapeRecord(
                 id: "mock-am-midnight-city",
@@ -193,7 +193,9 @@ final class MusicKitProvider: PlaybackProvider {
     private var activeTicket: Deck.Ticket?
     private var currentTrack = 0
     #if canImport(MusicKit) && os(iOS)
-    private var resolvedSongs: [Song] = []
+    /// S05: Preserves exact 1:1 index alignment with `tape.tracks` (nil = delisted/unavailable track, NEVER shifts indices!).
+    private var resolvedSongs: [Song?] = []
+    private var activeQueueTrackIndices: [Int] = []
     #endif
 
     func requestAuthorization() async -> PlaybackAuthState {
@@ -228,12 +230,18 @@ final class MusicKitProvider: PlaybackProvider {
         let request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids)
         let response = try await request.response()
         let songByID = Dictionary(uniqueKeysWithValues: response.items.map { ($0.id, $0) })
-        let orderedSongs = ids.compactMap { songByID[$0] }
-        guard !orderedSongs.isEmpty else {
+        // S05: Keep exact index alignment with tape.tracks so unavailable tracks never shift later track titles!
+        let alignedSongs: [Song?] = tape.tracks.map { tr in
+            guard let cid = tr.catalogID else { return nil }
+            return songByID[MusicItemID(cid)]
+        }
+        guard alignedSongs.contains(where: { $0 != nil }) else {
             throw PlaybackFailure.trackUnavailable(tape.title)
         }
-        resolvedSongs = orderedSongs
-        return orderedSongs.map(\.duration)
+        resolvedSongs = alignedSongs
+        return alignedSongs.enumerated().map { idx, song in
+            song?.duration ?? tape.tracks[idx].duration
+        }
         #else
         throw PlaybackFailure.providerUnavailable("当前平台不支持 MusicKit 播放")
         #endif
@@ -244,11 +252,22 @@ final class MusicKitProvider: PlaybackProvider {
         guard resolvedSongs.indices.contains(track) else {
             throw PlaybackFailure.invalidPosition
         }
+        guard resolvedSongs[track] != nil else {
+            throw PlaybackFailure.trackUnavailable("第 \(track + 1) 曲在 Apple Music 不可用")
+        }
         activeTicket = ticket
         currentTrack = track
         let player = ApplicationMusicPlayer.shared
-        let slice = Array(resolvedSongs[track...])
-        player.queue = ApplicationMusicPlayer.Queue(for: slice, startingAt: slice.first)
+        var queueSongs: [Song] = []
+        var queueIndices: [Int] = []
+        for idx in track..<resolvedSongs.count {
+            if let song = resolvedSongs[idx] {
+                queueSongs.append(song)
+                queueIndices.append(idx)
+            }
+        }
+        activeQueueTrackIndices = queueIndices
+        player.queue = ApplicationMusicPlayer.Queue(for: queueSongs, startingAt: queueSongs.first)
         try await player.prepareToPlay()
         player.playbackTime = max(0, seconds)
         try await player.play()
@@ -274,12 +293,15 @@ final class MusicKitProvider: PlaybackProvider {
         #if canImport(MusicKit) && os(iOS)
         guard let ticket = activeTicket else { return nil }
         let player = ApplicationMusicPlayer.shared
-        // Detect queue advancement or natural end on real device
-        if let entryID = player.queue.currentEntry?.item?.id,
-           let matchedIndex = resolvedSongs.firstIndex(where: { $0.id == entryID }),
-           matchedIndex != currentTrack {
-            currentTrack = matchedIndex
-            onTrackAdvanced?(ticket, matchedIndex)
+        // Detect queue advancement by queue entry position (supports duplicate songs in same tape!)
+        if let currentEntry = player.queue.currentEntry,
+           let slotIdx = player.queue.entries.firstIndex(where: { $0.id == currentEntry.id }),
+           activeQueueTrackIndices.indices.contains(slotIdx) {
+            let mappedTrack = activeQueueTrackIndices[slotIdx]
+            if mappedTrack != currentTrack {
+                currentTrack = mappedTrack
+                onTrackAdvanced?(ticket, mappedTrack)
+            }
         } else if player.state.playbackStatus == .stopped && player.playbackTime == 0 {
             let endedTicket = ticket
             halt()
