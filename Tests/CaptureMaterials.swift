@@ -97,10 +97,22 @@ struct CaptureMaterials {
             )
             let p1 = try renderFrame(name: "t01-silver", state: s1)
 
+            var sInspect = s1
+            sInspect.yaw = -16
+            sInspect.pitch = 7
+            _ = try renderFrame(name: "t01-inspect-3d", state: sInspect)
+
             var sOpen = s1
             sOpen.doorAngle = 0.52
-            sOpen.yaw = -15
-            _ = try renderFrame(name: "t01-door-open", state: sOpen)
+            sOpen.cassetteOffsetY = 20
+            sOpen.cassetteOffsetZ = 10
+            sOpen.cassettePitch = -0.14
+            sOpen.yaw = -14
+            _ = try renderFrame(name: "t01-6dof-insert", state: sOpen)
+
+            var sOrange = s1
+            sOrange.shellStyle = .studioOrange
+            _ = try renderFrame(name: "t01-shell-orange", state: sOrange)
 
             var s2 = s1
             s2.theme = .b02BlueSilver
@@ -131,7 +143,7 @@ struct CaptureMaterials {
             let d13 = meanAbsDiff(p1, p3, width: width, rect: (120, 120, 700, 800))
             print(String(format: "CHECK theme_diff_t01_b02=%.3f theme_diff_t01_c03=%.3f", d12, d13))
             guard d12 > 5.0, d13 > 5.0 else { throw CaptureError.verification }
-            print("PASS V1.2 P02 three themes (T-01/B-02/C-03), outward door-open, 1:1 album cover, middle gear & head assembly")
+            print("PASS V1.4 three themes (T-01/B-02/C-03), 3D orbit, 6DoF insert, meshing 3-gear + flywheel, custom shell")
         } else if mode == "t05" {
             var dirState = MaterialRenderer.RenderState()
             dirState.shadingMode = .directionalRoughness

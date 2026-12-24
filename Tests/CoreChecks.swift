@@ -21,7 +21,8 @@ struct CoreChecks {
         runP05P06XPBDAndJamChecks()
         runP07P08FoldableHingeChecks()
         runP11TapeDSPChecks()
-        print("ALL V1.1 CORE / PHYSICS / FOLDABLE / USDZ / DSP / STORE CHECKS PASSED")
+        runV14Phase2Checks()
+        print("ALL V1.4 CORE / PHYSICS / FOLDABLE / USDZ / DSP / STORE / DRIVETRAIN CHECKS PASSED")
     }
 
     static func runT02CoreStateAndReels() {
@@ -431,6 +432,55 @@ struct CoreChecks {
         }
 
         print(String(format: "PASS P11/S02/S06 Stereo TapeDSP (100 toggles), Concurrent Store Stress (60 ops), DeckProjection & WindingGesture: peak=%.4f", maxPeak))
+    }
+
+    static func runV14Phase2Checks() {
+        // 1. V03 DriveTrainKinematics exact opposite-direction tooth-ratio meshing
+        let drive = DriveTrainKinematics.compute(supplyAngle: 1.1, takeUpAngle: 1.5)
+        let expectedLeft: Float = 1.1 * 0.85
+        let expectedIdler: Float = -expectedLeft * (14.0 / 11.0) + (.pi / 11.0)
+        expect(abs(drive.leftGearAngle - expectedLeft) < 1e-5, "Left drive gear tracks supply shaft")
+        expect(abs(drive.idlerGearAngle - expectedIdler) < 1e-5, "Idler gear meshes opposite direction at 14:11 tooth ratio")
+        expect(abs(drive.flywheelAngle - ((1.1 + 1.5) * 1.45)) < 1e-4, "Flywheel spins coupled to reel transport")
+
+        // 2. V06 Zero-duplication Mixtape & Cassette customization persistence
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("cassette-v14-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        do {
+            let store = try LibraryStore(rootURL: tmp)
+            let src = tmp.appendingPathComponent("song.wav")
+            try Data("WAVE_BYTES".utf8).write(to: src)
+            let orig = try store.commitImport(
+                title: "Source Album",
+                orderedCandidates: [ImportCandidate(sourceURL: src, displayTitle: "Track A", duration: 120, failureReason: nil)],
+                accentHex: "#2F6690"
+            )
+            try store.updateCustomization(
+                id: orig.id,
+                title: "Custom Title",
+                artist: "Studio Artist",
+                accentHex: "#D95D2B",
+                shellStyle: .studioOrange
+            )
+            let customized = store.index.tapes.first(where: { $0.id == orig.id })!
+            expect(customized.shellStyle == CassetteShellStyle.studioOrange.rawValue && customized.artworkVersion == orig.artworkVersion + 1, "Customization updates shellStyle and bumps artworkVersion")
+
+            var refTrack = orig.tracks[0]
+            refTrack.sourceTapeID = orig.id
+            let mix = try store.createMixtape(
+                title: "My Mix",
+                artist: "MIX LAB",
+                accentHex: "#2A7B6F",
+                shellStyle: .midnightBlue,
+                tracks: [refTrack]
+            )
+            expect(mix.tracks.count == 1 && mix.tracks[0].sourceTapeID == orig.id, "Mixtape references sourceTapeID without duplicating audio")
+            let resolvedURL = store.trackURL(tapeID: mix.id, track: mix.tracks[0])
+            expect(resolvedURL.path.contains(orig.id) && FileManager.default.fileExists(atPath: resolvedURL.path), "Mixtape track resolves to original audio file")
+        } catch {
+            fatalError("V14 Mixtape/Customization check failed: \(error)")
+        }
+        print("PASS V1.4 DriveTrainKinematics (14:11 meshing), CassetteShellStyle customization & zero-duplication Mixtape")
     }
 
     static func referenceAngles(to time: Double, duration: Double) -> (Double, Double) {

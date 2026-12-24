@@ -9,15 +9,15 @@
 
 ---
 
-## Visual Showcase (v1.2)
+## Visual Showcase (v1.4)
 
-| iPhone 13 (Dark Studio + Direct 3D Keys) | iPad Pro 11" (Dual-Column Album Gallery) |
+| iPhone 13 (Dark Studio + Direct 3D Keys) | iPad Pro 11" (Dual-Column Studio Workbench) |
 | :---: | :---: |
-| ![iPhone 13 Home](evidence/V1.2/simulator/iphone13-v12-dark-home.png) | ![iPad Pro Dual Column](evidence/V1.2/simulator/ipad-pro-v12-dark-dual.png) |
+| ![iPhone 13 Home](evidence/V1.4/simulator/iphone13-v14-home.png) | ![iPad Pro Workbench](evidence/V1.4/simulator/ipad-pro-v14-workbench.png) |
 
-| T-01 Classic Silver | B-02 Retro Blue-Silver | C-03 Clear Edition | Outward Door Open (+Z) |
+| 3D Perspective Inspect | 6DoF Cassette Insertion | C-03 Meshing 3-Gear + Flywheel | Custom Studio Orange Shell |
 | :---: | :---: | :---: | :---: |
-| ![T-01 Silver](evidence/V1.2/themes/t01-silver.png) | ![B-02 Blue-Silver](evidence/V1.2/themes/b02-blue-silver.png) | ![C-03 Transparent](evidence/V1.2/themes/c03-transparent.png) | ![Door Open](evidence/V1.2/themes/t01-door-open.png) |
+| ![3D Inspect](evidence/V1.4/themes/t01-inspect-3d.png) | ![6DoF Insert](evidence/V1.4/themes/t01-6dof-insert.png) | ![C-03 Meshing](evidence/V1.4/themes/c03-transparent.png) | ![Studio Orange Shell](evidence/V1.4/themes/t01-shell-orange.png) |
 
 ---
 
