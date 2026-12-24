@@ -1,0 +1,229 @@
+import SwiftUI
+
+/// V06: Custom Cassette Appearance & Zero-Duplication Mixtape Studio.
+struct CassetteEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var controller: PlayerController
+
+    @State private var mode = 0 // 0 = Customize Current Tape, 1 = Create Mixtape
+    @State private var editTitle = ""
+    @State private var editArtist = ""
+    @State private var editShell: CassetteShellStyle = .classicBrown
+    @State private var editAccent = "#D95D2B"
+
+    // Mixtape builder state
+    @State private var mixTitle = "Late Night Mix Vol. 1"
+    @State private var mixArtist = "CUSTOM MIXTAPE"
+    @State private var mixShell: CassetteShellStyle = .studioOrange
+    @State private var mixAccent = "#D95D2B"
+    @State private var selectedTrackKeys: Set<String> = []
+    @State private var errorMessage: String?
+
+    private let accentChoices = ["#D95D2B", "#2F6690", "#C89B3C", "#5B8A5A", "#B84A62", "#6C5CE7"]
+
+    private var localTrackPool: [(key: String, tape: TapeRecord, track: TrackRecord)] {
+        controller.tapes
+            .filter { $0.sourceType == .local }
+            .flatMap { tape in
+                tape.tracks.map { tr in
+                    (key: "\(tape.id)::\(tr.id)", tape: tape, track: tr)
+                }
+            }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("", selection: $mode) {
+                    Text(controller.tr("editor.tab.shell")).tag(0)
+                    Text(controller.tr("editor.tab.mixtape")).tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
+                if mode == 0 {
+                    customizeForm
+                } else {
+                    mixtapeForm
+                }
+            }
+            .navigationTitle(controller.tr("editor.title"))
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(controller.tr("btn.close")) { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if mode == 0 {
+                        Button(controller.tr("btn.save")) { saveCustomization() }
+                            .disabled(controller.activeTape == nil || controller.activeTape?.sourceType != .local)
+                    } else {
+                        Button(controller.tr("editor.create_mix")) { createMixtape() }
+                            .disabled(selectedTrackKeys.isEmpty)
+                    }
+                }
+            }
+            .onAppear { loadCurrentTapeFields() }
+        }
+    }
+
+    private var customizeForm: some View {
+        Form {
+            if let errorMessage {
+                Section { Text(errorMessage).font(.caption).foregroundStyle(.red) }
+            }
+            Section(controller.tr("editor.shell_section")) {
+                ForEach(CassetteShellStyle.allCases, id: \.self) { style in
+                    Button {
+                        editShell = style
+                    } label: {
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color(
+                                    red: Double(min(1, style.shellRGB.x * 1.6 + 0.08)),
+                                    green: Double(min(1, style.shellRGB.y * 1.6 + 0.08)),
+                                    blue: Double(min(1, style.shellRGB.z * 1.6 + 0.08))
+                                ))
+                                .frame(width: 28, height: 20)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                            Text(controller.language == .en ? style.displayNameEN : style.displayNameZH)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if editShell == style {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section(controller.tr("editor.label_section")) {
+                TextField(controller.tr("import.label_placeholder"), text: $editTitle)
+                TextField("Artist / Subtitle", text: $editArtist)
+                accentPicker(selection: $editAccent)
+            }
+        }
+    }
+
+    private var mixtapeForm: some View {
+        Form {
+            if let errorMessage {
+                Section { Text(errorMessage).font(.caption).foregroundStyle(.red) }
+            }
+            Section(controller.tr("editor.mix_meta")) {
+                TextField("Mixtape Title", text: $mixTitle)
+                TextField("Curator / Subtitle", text: $mixArtist)
+                Picker(controller.tr("editor.shell_section"), selection: $mixShell) {
+                    ForEach(CassetteShellStyle.allCases, id: \.self) { style in
+                        Text(controller.language == .en ? style.displayNameEN : style.displayNameZH).tag(style)
+                    }
+                }
+                accentPicker(selection: $mixAccent)
+            }
+
+            Section("\(controller.tr("editor.pick_tracks")) (\(selectedTrackKeys.count))") {
+                ForEach(localTrackPool, id: \.key) { item in
+                    let isSelected = selectedTrackKeys.contains(item.key)
+                    Button {
+                        if isSelected {
+                            selectedTrackKeys.remove(item.key)
+                        } else {
+                            selectedTrackKeys.insert(item.key)
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? .orange : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.track.title)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(item.tape.title)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func accentPicker(selection: Binding<String>) -> some View {
+        HStack(spacing: 12) {
+            ForEach(accentChoices, id: \.self) { hex in
+                Circle()
+                    .fill(colorFromHex(hex))
+                    .frame(width: 26, height: 26)
+                    .overlay(
+                        Circle().stroke(selection.wrappedValue == hex ? Color.white : Color.clear, lineWidth: 2.5)
+                    )
+                    .onTapGesture { selection.wrappedValue = hex }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func loadCurrentTapeFields() {
+        guard let tape = controller.activeTape else { return }
+        editTitle = tape.title
+        editArtist = tape.artist
+        editAccent = tape.accentHex
+        editShell = CassetteShellStyle(rawValue: tape.shellStyle) ?? .classicBrown
+    }
+
+    private func saveCustomization() {
+        guard let tape = controller.activeTape else { return }
+        do {
+            try controller.updateTapeCustomization(
+                id: tape.id,
+                title: editTitle,
+                artist: editArtist,
+                accentHex: editAccent,
+                shellStyle: editShell
+            )
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func createMixtape() {
+        let chosen = localTrackPool.filter { selectedTrackKeys.contains($0.key) }.map { item in
+            TrackRecord(
+                id: UUID().uuidString.lowercased(),
+                title: item.track.title,
+                fileName: item.track.fileName,
+                duration: item.track.duration,
+                fileExtension: item.track.fileExtension,
+                catalogID: item.track.catalogID,
+                sourceTapeID: item.track.sourceTapeID ?? item.tape.id
+            )
+        }
+        do {
+            let created = try controller.createMixtape(
+                title: mixTitle,
+                artist: mixArtist,
+                accentHex: mixAccent,
+                shellStyle: mixShell,
+                tracks: chosen
+            )
+            controller.selectTape(created)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func colorFromHex(_ hex: String) -> Color {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&int)
+        return Color(
+            red: Double((int >> 16) & 0xFF) / 255.0,
+            green: Double((int >> 8) & 0xFF) / 255.0,
+            blue: Double(int & 0xFF) / 255.0
+        )
+    }
+}

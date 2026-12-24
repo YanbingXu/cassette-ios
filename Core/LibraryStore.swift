@@ -7,6 +7,8 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
     let duration: Double?
     let fileExtension: String
     var catalogID: String?
+    /// V06 Mixtape support: references audio file in another local tape's directory without duplicating files!
+    var sourceTapeID: String?
 
     var effectiveDuration: Double { duration ?? 0 }
 
@@ -16,7 +18,8 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
         fileName: String,
         duration: Double?,
         fileExtension: String,
-        catalogID: String? = nil
+        catalogID: String? = nil,
+        sourceTapeID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -24,6 +27,7 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
         self.duration = duration
         self.fileExtension = fileExtension
         self.catalogID = catalogID
+        self.sourceTapeID = sourceTapeID
     }
 }
 
@@ -314,9 +318,60 @@ final class LibraryStore: @unchecked Sendable {
     }
 
     func trackURL(tapeID: String, track: TrackRecord) -> URL {
-        tapesRootURL
-            .appendingPathComponent(tapeID, isDirectory: true)
+        let ownerID = track.sourceTapeID ?? tapeID
+        return tapesRootURL
+            .appendingPathComponent(ownerID, isDirectory: true)
             .appendingPathComponent(track.fileName)
+    }
+
+    /// V06: Updates custom cassette appearance (shell material, title, artist, accent stripe).
+    func updateCustomization(id: String, title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle) throws {
+        txLock.lock()
+        defer { txLock.unlock() }
+        var candidate = _index
+        guard let idx = candidate.tapes.firstIndex(where: { $0.id == id }) else { throw StoreError.notFound }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty { candidate.tapes[idx].title = trimmedTitle }
+        let trimmedArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedArtist.isEmpty { candidate.tapes[idx].artist = trimmedArtist }
+        candidate.tapes[idx].accentHex = accentHex
+        candidate.tapes[idx].shellStyle = shellStyle.rawValue
+        candidate.tapes[idx].artworkVersion &+= 1
+        try commitCandidateLocked(candidate)
+        PlaybackDiagnostics.shared.recordStoreTransaction(success: true)
+    }
+
+    /// V06: Creates a Mixtape referencing existing local tracks WITHOUT duplicating audio files on disk!
+    func createMixtape(
+        title: String,
+        artist: String,
+        accentHex: String,
+        shellStyle: CassetteShellStyle,
+        tracks: [TrackRecord]
+    ) throws -> TapeRecord {
+        guard !tracks.isEmpty else { throw StoreError.noValidTracks }
+        txLock.lock()
+        defer { txLock.unlock() }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let record = TapeRecord(
+            id: "mix-\(UUID().uuidString.lowercased().prefix(8))",
+            title: trimmedTitle.isEmpty ? "My Mixtape" : trimmedTitle,
+            artist: artist.isEmpty ? "CUSTOM MIXTAPE" : artist,
+            isBuiltInDemo: false,
+            sourceType: .local,
+            tracks: tracks,
+            resume: nil,
+            accentHex: accentHex,
+            artworkVersion: 1,
+            builtInCoverStyle: nil,
+            shellStyle: shellStyle.rawValue,
+            createdAt: Date()
+        )
+        var candidate = _index
+        candidate.tapes.append(record)
+        try commitCandidateLocked(candidate)
+        PlaybackDiagnostics.shared.recordStoreTransaction(success: true)
+        return record
     }
 
     /// S02: File copying happens in an isolated staging dir OUTSIDE `txLock`;

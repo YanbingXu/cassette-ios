@@ -110,6 +110,10 @@ final class PlayerController: ObservableObject {
     private var isBackground = false
     private var headEngageCurrent: Float = 0
     private var manualWindAngle: Float = 0
+    // V07: Interactive 3D inspection orbit (yaw/pitch degrees, springs smoothly back to 0 on release)
+    private var inspectYaw: Float = 0
+    private var inspectPitch: Float = 0
+    private var isInspectDragging: Bool = false
     private var checkpointTask: Task<Void, Never>?
     private var coverTask: Task<Void, Never>?
     // S04: Serialized active provider task so rapid A->B->A cancels prior in-flight start/seek!
@@ -149,6 +153,7 @@ final class PlayerController: ObservableObject {
         if mechanics.isAnimating { return true }
         let targetHead: Float = (phase == .playing || phase == .paused) ? 1.0 : 0.0
         if abs(headEngageCurrent - targetHead) > 0.01 { return true }
+        if isInspectDragging || abs(inspectYaw) > 0.1 || abs(inspectPitch) > 0.1 { return true }
         if motion.effectiveDynamicMotionEnabled && motion.sensorAvailable { return true }
         return false
     }
@@ -546,6 +551,39 @@ final class PlayerController: ObservableObject {
         return record
     }
 
+    /// V07: Updates 3D inspection orbit while user drags on Walkman chassis (clamped ±18° yaw, ±10° pitch).
+    func setInspectOrbit(yawDegrees: Float, pitchDegrees: Float, dragging: Bool) {
+        isInspectDragging = dragging
+        inspectYaw = min(max(yawDegrees, -18), 18)
+        inspectPitch = min(max(pitchDegrees, -10), 10)
+        requestRender()
+    }
+
+    func endInspectOrbit() {
+        isInspectDragging = false
+        requestRender()
+    }
+
+    /// V06: Updates custom cassette shell material & label metadata and refreshes live 3D render.
+    func updateTapeCustomization(id: String, title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle) throws {
+        guard let store else { throw LibraryStore.StoreError.notFound }
+        try store.updateCustomization(id: id, title: title, artist: artist, accentHex: accentHex, shellStyle: shellStyle)
+        rebuildTapeList()
+        if activeTape?.id == id {
+            activeTape = tapes.first(where: { $0.id == id })
+            refreshLabelCacheKey()
+            requestRender()
+        }
+    }
+
+    /// V06: Creates a Mixtape referencing existing local audio files with zero duplication.
+    func createMixtape(title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle, tracks: [TrackRecord]) throws -> TapeRecord {
+        guard let store else { throw LibraryStore.StoreError.notFound }
+        let created = try store.createMixtape(title: title, artist: artist, accentHex: accentHex, shellStyle: shellStyle, tracks: tracks)
+        rebuildTapeList()
+        return created
+    }
+
     func renameTape(id: String, newTitle: String) {
         do {
             try store?.renameTape(id: id, newTitle: newTitle)
@@ -785,6 +823,15 @@ final class PlayerController: ObservableObject {
         let targetHead: Float = (phase == .playing || phase == .paused) ? 1.0 : 0.0
         headEngageCurrent += (targetHead - headEngageCurrent) * Float(1.0 - exp(-18.0 * dt))
 
+        // V07: Smooth spring return of 3D inspection orbit to center when user releases drag
+        if !isInspectDragging {
+            let decay = Float(exp(-10.0 * dt))
+            inspectYaw *= decay
+            inspectPitch *= decay
+            if abs(inspectYaw) < 0.08 { inspectYaw = 0 }
+            if abs(inspectPitch) < 0.08 { inspectPitch = 0 }
+        }
+
         syncPublishedState()
 
         // M03 & P1-07: Squared-radius area conservation; safe constant spin when duration is unknown!
@@ -812,11 +859,15 @@ final class PlayerController: ObservableObject {
         }
 
         var state = renderState
+        state.yaw = inspectYaw
+        state.pitch = inspectPitch
         state.theme = theme
         state.shadingMode = anisotropicShading ? .anisotropicGGX : .directionalRoughness
         state.envRotation = motion.environmentRotation
         state.doorAngle = mechanics.doorAngle
         state.cassetteOffsetY = mechanics.cassetteOffsetY
+        state.cassetteOffsetZ = mechanics.cassetteOffsetZ
+        state.cassettePitch = mechanics.cassettePitch
         state.cassetteVisible = mechanics.cassetteVisible
         state.supplyRadiusScale = leftVisual / 7.05
         state.takeUpRadiusScale = rightVisual / 5.6
@@ -825,6 +876,7 @@ final class PlayerController: ObservableObject {
         state.keyTravels = mechanics.keyTravel
         state.headEngage = headEngageCurrent
         state.hasCoverArt = (activeCoverImage != nil || activeTape != nil)
+        state.shellStyle = CassetteShellStyle(rawValue: activeTape?.shellStyle ?? "") ?? .classicBrown
         state.ledState = (phase == .jammed) ? 3.0 : ((phase == .playing) ? 2.0 : ((phase == .ready || phase == .paused) ? 1.0 : 0.0))
         renderState = state
 

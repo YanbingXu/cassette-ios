@@ -9,6 +9,8 @@ struct DeckPlayerScreen: View {
     @State private var showShelf = false
     @State private var showTracks = false
     @State private var showSettings = false
+    @State private var showEditor = false
+    @State private var focusMode = false
     @State private var windingState = WindingGestureState()
 
     private let studioBG = Color(red: 0.04, green: 0.045, blue: 0.06)
@@ -18,33 +20,58 @@ struct DeckPlayerScreen: View {
             ZStack {
                 studioBG.ignoresSafeArea()
 
-                VStack(spacing: 8) {
-                    if controller.foldableSimulatorEnabled {
-                        FoldableSimulatorBar(controller: controller)
-                            .padding(.horizontal, 12)
+                if focusMode {
+                    ZStack(alignment: .topTrailing) {
+                        VStack {
+                            Spacer(minLength: 12)
+                            deckMetalCanvas
+                            Spacer(minLength: 12)
+                        }
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                focusMode = false
+                            }
+                        } label: {
+                            Label(controller.tr("btn.focus"), systemImage: "arrow.down.right.and.arrow.up.left")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 36)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.top, 14)
+                        .padding(.trailing, 16)
+                        .accessibilityIdentifier("deck.btn.focus.exit")
                     }
+                } else {
+                    VStack(spacing: 8) {
+                        if controller.foldableSimulatorEnabled {
+                            FoldableSimulatorBar(controller: controller)
+                                .padding(.horizontal, 12)
+                        }
 
-                    // Multi-form-factor adaptive body (iPhone / Native iPad / Foldable 4-mode)
-                    if controller.foldableSimulatorEnabled && controller.foldablePosture == .tent {
-                        InlineCarouselShelfView(controller: controller, mode: .gridFull)
-                    } else if controller.foldableSimulatorEnabled && controller.foldablePosture == .laptop {
-                        VStack(spacing: 8) {
-                            InlineCarouselShelfView(controller: controller, mode: .compactStrip)
-                                .frame(maxHeight: 136)
-                            deckColumn(showInlineStrip: false)
+                        // Multi-form-factor adaptive body (iPhone / Native iPad / Foldable 4-mode)
+                        if controller.foldableSimulatorEnabled && controller.foldablePosture == .tent {
+                            InlineCarouselShelfView(controller: controller, mode: .gridFull)
+                        } else if controller.foldableSimulatorEnabled && controller.foldablePosture == .laptop {
+                            VStack(spacing: 8) {
+                                InlineCarouselShelfView(controller: controller, mode: .compactStrip)
+                                    .frame(maxHeight: 136)
+                                deckColumn(showInlineStrip: false, showInlineQueue: false)
+                            }
+                        } else if (hSizeClass == .regular) || (controller.foldableSimulatorEnabled && controller.foldablePosture == .open) {
+                            HStack(spacing: 14) {
+                                InlineCarouselShelfView(controller: controller, mode: .sidebarGrid)
+                                    .frame(minWidth: 320, maxWidth: 390)
+                                deckColumn(showInlineStrip: false, showInlineQueue: true)
+                            }
+                            .padding(.horizontal, 12)
+                        } else {
+                            deckColumn(showInlineStrip: true, showInlineQueue: false)
                         }
-                    } else if (hSizeClass == .regular) || (controller.foldableSimulatorEnabled && controller.foldablePosture == .open) {
-                        HStack(spacing: 14) {
-                            InlineCarouselShelfView(controller: controller, mode: .sidebarGrid)
-                                .frame(minWidth: 320, maxWidth: 390)
-                            deckColumn(showInlineStrip: false)
-                        }
-                        .padding(.horizontal, 12)
-                    } else {
-                        deckColumn(showInlineStrip: true)
                     }
+                    .padding(.vertical, 6)
                 }
-                .padding(.vertical, 6)
             }
             .preferredColorScheme(.dark)
             .navigationBarHidden(true)
@@ -60,6 +87,10 @@ struct DeckPlayerScreen: View {
                 SettingsAndDiagnosticsSheet(controller: controller)
                     .preferredColorScheme(.dark)
             }
+            .sheet(isPresented: $showEditor) {
+                CassetteEditorSheet(controller: controller)
+                    .preferredColorScheme(.dark)
+            }
             .onChange(of: scenePhase) { _, newPhase in
                 controller.setBackground(newPhase != .active)
             }
@@ -69,7 +100,7 @@ struct DeckPlayerScreen: View {
         }
     }
 
-    private func deckColumn(showInlineStrip: Bool) -> some View {
+    private func deckColumn(showInlineStrip: Bool, showInlineQueue: Bool) -> some View {
         VStack(spacing: 9) {
             deckHeader
             if let error = controller.errorBanner {
@@ -82,11 +113,53 @@ struct DeckPlayerScreen: View {
                 .lineLimit(1)
                 .padding(.horizontal, 16)
             deckLCDReadout
+            if showInlineQueue {
+                inlineTrackQueueCard
+            }
             if showInlineStrip {
                 InlineCarouselShelfView(controller: controller, mode: .compactStrip)
             }
             deckUtilityBar
         }
+    }
+
+    @ViewBuilder
+    private var inlineTrackQueueCard: some View {
+        if let tape = controller.activeTape, !tape.tracks.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(tape.tracks.enumerated()), id: \.element.id) { idx, track in
+                        inlineQueueChip(index: idx, title: track.title, isCurrent: idx == controller.currentTrackIndex)
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private func inlineQueueChip(index: Int, title: String, isCurrent: Bool) -> some View {
+        let bgColor: Color = isCurrent ? Color.orange.opacity(0.22) : Color.white.opacity(0.06)
+        let borderColor: Color = isCurrent ? Color.orange.opacity(0.7) : Color.white.opacity(0.08)
+        let idxColor: Color = isCurrent ? .orange : .white.opacity(0.48)
+        let fontWeight: Font.Weight = isCurrent ? .semibold : .regular
+        return Button {
+            controller.selectTrack(index)
+        } label: {
+            HStack(spacing: 6) {
+                Text(String(format: "%02d", index + 1))
+                    .font(.caption2.monospacedDigit().bold())
+                    .foregroundStyle(idxColor)
+                Text(title)
+                    .font(.caption.weight(fontWeight))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(bgColor, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(borderColor, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private var deckHeader: some View {
@@ -131,6 +204,20 @@ struct DeckPlayerScreen: View {
             }
             .accessibilityLabel(controller.tr("settings.theme"))
             .accessibilityIdentifier("deck.btn.theme")
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    focusMode.toggle()
+                }
+            } label: {
+                Image(systemName: "viewfinder")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.10), in: Circle())
+                    .foregroundStyle(.white)
+            }
+            .accessibilityLabel(controller.tr("btn.focus"))
+            .accessibilityIdentifier("deck.btn.focus")
 
             Button {
                 showShelf = true
@@ -244,6 +331,21 @@ struct DeckPlayerScreen: View {
                             windingState.reset()
                         }
                 )
+        } else {
+            Color.clear
+                .frame(width: size.width, height: size.height * 0.62)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            let yaw = Float(value.translation.width) * 0.14
+                            let pitch = Float(-value.translation.height) * 0.08
+                            controller.setInspectOrbit(yawDegrees: yaw, pitchDegrees: pitch, dragging: true)
+                        }
+                        .onEnded { _ in
+                            controller.endInspectOrbit()
+                        }
+                )
         }
     }
 
@@ -330,7 +432,7 @@ struct DeckPlayerScreen: View {
                 showTracks = true
             } label: {
                 Label(controller.tr("btn.tracks"), systemImage: "list.bullet")
-                    .frame(minWidth: 68, minHeight: 40)
+                    .frame(minHeight: 40)
             }
             .disabled(controller.activeTape == nil)
             .accessibilityIdentifier("deck.btn.tracks")
@@ -338,10 +440,20 @@ struct DeckPlayerScreen: View {
             Spacer()
 
             Button {
+                showEditor = true
+            } label: {
+                Label(controller.tr("btn.customize"), systemImage: "wand.and.stars")
+                    .frame(minHeight: 40)
+            }
+            .accessibilityIdentifier("deck.btn.customize")
+
+            Spacer()
+
+            Button {
                 controller.triggerTapeJam()
             } label: {
                 Label(controller.tr("btn.jam"), systemImage: "scribble.variable")
-                    .frame(minWidth: 88, minHeight: 40)
+                    .frame(minHeight: 40)
             }
             .disabled(controller.activeTape == nil || controller.isJammed || controller.phase == .failed)
             .tint(.orange)
@@ -353,7 +465,7 @@ struct DeckPlayerScreen: View {
                 showSettings = true
             } label: {
                 Label(controller.tr("btn.settings"), systemImage: "slider.horizontal.3")
-                    .frame(minWidth: 68, minHeight: 40)
+                    .frame(minHeight: 40)
             }
             .accessibilityIdentifier("deck.btn.settings")
         }
