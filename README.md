@@ -1,36 +1,114 @@
-# Cassette · Open-Source Virtual Cassette Player for iOS & iPadOS
+# Cassette
 
-**DECK-MAN 的开源替代产品 · v1.1 规划 · 原创代码 MIT License · Simulator-First 端到端闭环**
+**Open-Source 3D Virtual Cassette Player for iOS & iPadOS**  
+*Swift 6 · Metal PBR / IBL · Live Stereo Analog Tape DSP · XPBD Jam Physics · MIT License*
 
-> 把一张专辑放进实时 3D 渲染的虚拟磁带随身听：在原生 iPhone 与 iPad 上挑选磁带、观察压带轮与齿轮联动、在透明探索版机身上透视机械结构、遭遇散带时亲手卷回。
+> 把一张专辑装进实时 3D 渲染的虚拟磁带随身听：在深色工作室界面中直接点按机身 3D 实体按键、观看仓门向外翻开与 1:1 专辑封面磁带入仓、在透明探索版机身上透视三齿轮与磁头压带轮联动、开启实时立体声磁带音色 DSP，并在散带时亲手顺时针卷回。
 
-本项目采用独立名称、原创工业设计、原创代码与合规素材，与 DECK-MAN 及 Sony 无任何官方关联。
-
-先读 [市场与开源需求 MRD](MRD.md)，再看 [产品需求 PRD](PRD.md) 与 [实施计划 PLAN](PLAN.md)。技术调研与参考源码见 [source-review.md](source-review.md)，当前真实工程进度见 [HANDOFF.md](HANDOFF.md)。
-
----
-
-## 计划核心特性（v1.1）
-
-- **3 款内置原创复古机身（混合 3D 资产路线）**：
-  - **T-01 Classic Silver**：银色拉丝铝合金、深色透明窗、橙色 Play 键。
-  - **B-02 Retro Blue-Silver**：经典蓝银双色金属漆面与高对比度按键。
-  - **C-03 Transparent Edition**：半透明探索外壳，直接透视内部齿轮、压带轮、主轴与磁头联动。
-  - **USDZ 扩展规范**：v1.1 以高精度参数化 3D 机械件为正式交付路径，同时交付 USDZ 节点/材质规范与 Model I/O 最小适配接口（面向最终用户的任意外部 USDZ 导入另行规划）。
-- **高拟真 Metal 实时渲染**：PBR + 预滤波摄影棚 IBL（Diffuse / Specular / BRDF LUT）+ 各向异性 GGX 拉丝金属 + Tone Mapping + Fresnel 透明观察窗 + 姿态动态反光（真机 Core Motion / 模拟器序列注入与手动调节）。
-- **完整玩法与物理模拟**：
-  - 媒体位置解析双卷轴（避免逐帧积分累计误差，视觉卷径采用平方半径插值保持面积约束）。
-  - **XPBD 柔性磁带散带物理** + 手指 / Apple Pencil 旋转卷轴手动收带（并配无障碍等价操作）。
-  - **多形态与折叠屏交互**：支持直板 iPhone、原生 iPad 横竖屏、应用内虚拟折角四形态（Closed / Open / Laptop / Tent），并接入系统公开折叠 API（原生 Duo 模拟器验证取决于宿主工具链）。
-- **双音源与复古声音系统**：
-  - 本地音乐（MP3 / M4A / AAC / WAV / FLAC 事务导入、专辑轮播带架、实时搜索、本地封面映射 3D 磁带标签、每盘独立续播）。
-  - Apple Music（`MusicKit` 生产适配器 + 模拟器 Mock 闭环；遵循 Apple 4.5.2，Apple Music 磁带合盖后进入待机，由用户显式播放）。
-  - 独立机械音效 + 静态底噪开关 + 可选本地 **Tape DSP**（磁饱和、高频滚降、Wow & Flutter，默认关闭）。
-- **双语、无障碍与独立效果开关**：中英双语切换、Accessibility 语义审计与 Reduce Motion；动态反光、机械音效、静态底噪、Tape DSP、触觉反馈 5 项独立可控。
+*Cassette is an independent open-source project with original industrial design, original code, and compliant assets. It has no affiliation with DECK-MAN or Sony.*
 
 ---
 
-## 验证策略与当前状态
+## Visual Showcase (v1.2)
 
-- **统一状态口径**：严格区分 `Simulator Verified`、`Mock Verified`、`Build Verified`、`Simulator-Verification Pending` 与 `Device-Verification Pending`（详见 [MRD.md](MRD.md) §5）。
-- **当前状态**：已完成 v0.4 工程底座（纯 Swift 状态机、解析卷轴、本地持久化、T05 动态 PBR、基础六键 Metal 机身与 iPhone 13 模拟器启动）；**v1.1 规划已吸收 GPT-6.3 Astra Ultra 独立复审修订，待确认后按 [PLAN.md](PLAN.md) 启动 V1-M1 实施**。
+| iPhone 13 (Dark Studio + Direct 3D Keys) | iPad Pro 11" (Dual-Column Album Gallery) |
+| :---: | :---: |
+| ![iPhone 13 Home](evidence/V1.2/simulator/iphone13-v12-dark-home.png) | ![iPad Pro Dual Column](evidence/V1.2/simulator/ipad-pro-v12-dark-dual.png) |
+
+| T-01 Classic Silver | B-02 Retro Blue-Silver | C-03 Clear Edition | Outward Door Open (+Z) |
+| :---: | :---: | :---: | :---: |
+| ![T-01 Silver](evidence/V1.2/themes/t01-silver.png) | ![B-02 Blue-Silver](evidence/V1.2/themes/b02-blue-silver.png) | ![C-03 Transparent](evidence/V1.2/themes/c03-transparent.png) | ![Door Open](evidence/V1.2/themes/t01-door-open.png) |
+
+---
+
+## Core Features
+
+- **3 Original 3D Chassis Themes (Metal Forward PBR + Pre-Filtered Studio IBL)**
+  - **T-01 Classic Silver**: Anisotropic GGX brushed aluminum, dark-tinted Fresnel acrylic window, tactile orange Play key.
+  - **B-02 Retro Blue-Silver**: Anodized retro blue body with brushed silver top trim and high-contrast keycaps.
+  - **C-03 Clear Edition**: Translucent polycarbonate front shell revealing rotating 3-gear drive train, studio PCB traces, glowing status LED, and engaging magnetic head / rubber pinch roller.
+  - **Khronos PBR Neutral Tone Mapping** (Apache-2.0, see [ThirdPartyNotices.md](ThirdPartyNotices.md)) + attitude-driven environment reflections (Core Motion on device / manual sliders in Simulator).
+- **Direct 3D Hardware Key Interaction**
+  - Tap and hold the 6 physical 3D keys (`REW`, `PLAY`, `PAUSE`, `STOP`, `FWD`, `EJECT`) directly on the Metal canvas—no duplicate SwiftUI button row.
+  - Includes spring-damped depression, mechanical interlock latching, 350 ms long-press mute scrub with drag-out cancel, and full VoiceOver accessibility.
+- **Album-Cover Cassette Shelf & Crash-Safe Local Library**
+  - Ships with 4 original, copyright-free illustrated stereo albums (*Midnight Express 1984*, *Blue Hour Sessions*, *Sunny Day Cassette*, *Tokyo 1984 FM*) so the shelf feels alive out of the box.
+  - Import your own local albums (`MP3`, `M4A`, `AAC`, `WAV`, `CAF`) with off-main-thread PCM decode probing, embedded ID3/MP4 1:1 album cover extraction mapped directly onto the 3D cassette label, per-tape resume persistence, and write-ahead `journal.json` + `Quarantine/` crash recovery.
+- **Live Stereo Analog Tape DSP & Unified Mechanical SFX**
+  - Real-time stereo `AVAudioSourceNode` pipeline (`DSPPlaybackCore`) featuring ~110 Hz head bump, soft-clip saturation, HF roll-off, Wow/Flutter modulation, independent decorrelated stereo tape hiss, brickwall limiter, and bit-identical bypass when off.
+  - Procedural mechanical click/latch/door/ratchet SFX routed through the shared `AVAudioEngine` mixer (bypassing Tape DSP so clicks stay crisp).
+- **Analytical Reels & XPBD Tape Jam Physics**
+  - Analytical media-position reel rotation with squared-radius area conservation (zero frame-integration drift).
+  - Triggerable XPBD loose-tape ribbon simulation with signed clockwise dual-reel winding (live GPU reel/gear rotation under your finger) and an accessible `Auto-Wind Tape` equivalent.
+- **Multi-Form-Factor, Bilingual & Optional Dual-Source**
+  - Adaptive iPhone portrait, full-height iPad dual-column album gallery, and in-app Foldable 4-posture simulator (`Closed / Open / Laptop / Tent`) with hysteresis.
+  - Full Simplified Chinese (`简体中文`) & English (`English`) localization.
+  - Production `MusicKitProvider` (catalog resolution + `ApplicationMusicPlayer` queue) plus optional Simulator `MockMusicKitProvider` (disabled by default in the shelf; opt-in under Settings).
+
+---
+
+## Architecture
+
+```text
+ios-cassette/
+├── App/                  # SwiftUI multi-form-factor UI, PlayerController, direct 3D key hit-testing
+├── Audio/                # TapeAudioEngine (live AVAudioSourceNode), TapeDSP, MechanicalFeedback, MusicKitProviders
+├── Core/                 # Pure-Swift Deck FSM, analytical ReelGeometry, DeckMechanics, TapePhysics (XPBD),
+│                         # crash-safe LibraryStore, ArtworkGenerator, FormFactor, L10n
+├── Materials/            # Parametric 3D MaterialScene, MaterialRenderer, MaterialStudy.metal, MotionController, USDZ loader
+├── Tests/                # Host Core/Physics/Store/DSP checks, off-MainActor AudioChecks, Mac GPU CaptureMaterials
+├── Scripts/              # Reproducible build & automated verification scripts
+├── evidence/             # Versioned visual renders, simulator captures, and regression logs
+└── Cassette.xcodeproj/   # Universal iPhone + iPad Xcode project (iOS 18.0+, Swift 6)
+```
+
+---
+
+## Quickstart
+
+### Requirements
+- macOS with **Xcode 16+ / 26+** (tested on Apple M4 Pro, macOS 15.7.4, Xcode 26.3, iOS 26.2 SDK)
+- Metal Toolchain installed (for shader compilation & `xcodebuild`)
+
+### Run Automated Regression Suite
+```bash
+bash Scripts/test-all.sh
+```
+This runs:
+1. `Scripts/test-core.sh` — Deck FSM, analytical reels, XPBD jam physics, foldable hinge hysteresis, USDZ validation, stereo `TapeDSPProcessor` (100 rapid toggles), delete-crash journal recovery, and `ArtworkGenerator`.
+2. `Scripts/test-audio.sh` — Offline multi-sample-rate audio anchor tests + off-MainActor `TapeAudioEngine` (`AVAudioSourceNode` + live stereo `TapeDSP`) verification.
+3. `Scripts/test-metal.sh` — iOS Metal shader compilation (`MaterialStudy.metal` → `default.metallib`).
+4. `Scripts/capture-materials.sh` — Mac GPU 3-theme + outward door-open + latched key render verification.
+
+### Build for iOS / Simulator
+```bash
+# Universal iOS Device build (unsigned)
+bash Scripts/build-ios.sh /tmp/cassette-ios-build
+
+# iOS Simulator build
+xcodebuild -project Cassette.xcodeproj -target Cassette -configuration Debug \
+  -sdk iphonesimulator SYMROOT=/tmp/cassette-sim-build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+```
+Or open `Cassette.xcodeproj` in Xcode, select any iPhone or iPad Simulator, and press **Run (`⌘R`)**.
+
+---
+
+## Verification Status & Boundaries
+
+This project strictly separates verified evidence from real-device-only items:
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Core FSM, Analytical Reels, XPBD Physics, Foldable Hysteresis, Crash-Safe Store | **Host Verified** | `Scripts/test-core.sh` |
+| Live Stereo `TapeDSP` + Off-MainActor `AVAudioSourceNode` + Multi-Rate Audio | **Host Verified** | `Scripts/test-audio.sh` |
+| 3 Themes (`T-01 / B-02 / C-03`), Outward Door, 1:1 Cover Art, Pressed 3D Keys | **Mac GPU + Simulator Verified** | `evidence/V1.2/themes/`, `evidence/V1.2/simulator/` |
+| Universal `iphoneos` + `iphonesimulator` Compilation (Swift 6, iOS 18+) | **Build Verified** | `Scripts/build-ios.sh` |
+| Apple Music DRM Playback (`MusicKitProvider`), Core Haptics Feel, Physical Gyroscope, Real VoiceOver, Thermal Soak | **Device-Verification Pending** | Compiles cleanly for `iphoneos`; requires physical iOS device |
+
+---
+
+## Documentation & Licensing
+
+- Product & Engineering Docs: [MRD.md](MRD.md) · [PRD.md](PRD.md) · [PLAN.md](PLAN.md) · [HANDOFF.md](HANDOFF.md) · [source-review.md](source-review.md)
+- Contributing Guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- License: Original code is licensed under the **MIT License** ([LICENSE](LICENSE)). Third-party notices and shader provenance are documented in [ThirdPartyNotices.md](ThirdPartyNotices.md).
