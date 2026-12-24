@@ -40,6 +40,7 @@ struct InlineCarouselShelfView: View {
                         ) {
                             controller.selectTape(tape)
                         }
+                        .draggable(tape.id)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -81,6 +82,7 @@ struct InlineCarouselShelfView: View {
                             ) {
                                 controller.selectTape(tape)
                             }
+                            .draggable(tape.id)
                         }
                     }
                     .padding(.horizontal, 12)

@@ -1,6 +1,7 @@
+import PhotosUI
 import SwiftUI
 
-/// V06: Custom Cassette Appearance & Zero-Duplication Mixtape Studio.
+/// V06 / G03: Custom Cassette Appearance, Photo Cover Picker & Zero-Duplication Mixtape Studio.
 struct CassetteEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var controller: PlayerController
@@ -10,6 +11,8 @@ struct CassetteEditorSheet: View {
     @State private var editArtist = ""
     @State private var editShell: CassetteShellStyle = .classicBrown
     @State private var editAccent = "#D95D2B"
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var photoStatusMessage: String?
 
     // Mixtape builder state
     @State private var mixTitle = "Late Night Mix Vol. 1"
@@ -101,6 +104,43 @@ struct CassetteEditorSheet: View {
                 TextField(controller.tr("import.label_placeholder"), text: $editTitle)
                 TextField("Artist / Subtitle", text: $editArtist)
                 accentPicker(selection: $editAccent)
+                if let tape = controller.activeTape, tape.sourceType == .local {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        HStack {
+                            Label(
+                                controller.language == .en ? "Choose Cover Photo" : "从相册选择自定义封面",
+                                systemImage: "photo.on.rectangle.angled"
+                            )
+                            Spacer()
+                            if let cg = controller.activeCoverImage {
+                                Image(decorative: cg, scale: 1.0)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 32, height: 32)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("editor.btn.pickphoto")
+                    .onChange(of: selectedPhotoItem) { _, newItem in
+                        guard let newItem, let tapeID = controller.activeTape?.id else { return }
+                        Task {
+                            if let data = try? await newItem.loadTransferable(type: Data.self) {
+                                do {
+                                    try controller.saveCustomCover(tapeID: tapeID, imageData: data)
+                                    photoStatusMessage = controller.language == .en ? "Cover updated!" : "封面已贴合到 3D 磁带"
+                                } catch {
+                                    errorMessage = error.localizedDescription
+                                }
+                            }
+                        }
+                    }
+                    if let photoStatusMessage {
+                        Text(photoStatusMessage)
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
+                }
             }
         }
     }

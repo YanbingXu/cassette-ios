@@ -324,6 +324,26 @@ final class LibraryStore: @unchecked Sendable {
             .appendingPathComponent(track.fileName)
     }
 
+    func customCoverURL(tapeID: String) -> URL {
+        tapesRootURL
+            .appendingPathComponent(tapeID, isDirectory: true)
+            .appendingPathComponent("custom-cover.jpg")
+    }
+
+    /// G03: Persists a user-selected custom album cover JPEG inside the tape directory and bumps artworkVersion.
+    func saveCustomCover(id: String, jpegData: Data) throws {
+        txLock.lock()
+        defer { txLock.unlock() }
+        var candidate = _index
+        guard let idx = candidate.tapes.firstIndex(where: { $0.id == id }) else { throw StoreError.notFound }
+        let dir = tapesRootURL.appendingPathComponent(id, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try jpegData.write(to: customCoverURL(tapeID: id), options: .atomic)
+        candidate.tapes[idx].artworkVersion &+= 1
+        try commitCandidateLocked(candidate)
+        PlaybackDiagnostics.shared.recordStoreTransaction(success: true)
+    }
+
     /// V06: Updates custom cassette appearance (shell material, title, artist, accent stripe).
     func updateCustomization(id: String, title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle) throws {
         txLock.lock()

@@ -22,6 +22,7 @@ final class PlayerController: ObservableObject {
     @Published private(set) var isPreviewing: Bool = false
     @Published private(set) var isJammed: Bool = false
     @Published private(set) var slackLengthMM: Float = 0
+    @Published private(set) var activeSideLabel: String = "SIDE A"
     @Published private(set) var errorBanner: String?
     // Non-published render state read directly by MTKView.Coordinator at 60 FPS (avoids 60 Hz SwiftUI re-layouts!)
     private(set) var renderState = MaterialRenderer.RenderState()
@@ -451,6 +452,18 @@ final class PlayerController: ObservableObject {
 
     private func loadCoverAsync(for tape: TapeRecord, loadInstance: UInt64) {
         coverTask?.cancel()
+        // G03: Prefer user-picked custom cover photo if saved in the tape directory!
+        if let customURL = store?.customCoverURL(tapeID: tape.id),
+           let data = try? Data(contentsOf: customURL),
+           let uiImg = UIImage(data: data)?.cgImage {
+            let stored = artworkRepository.storeEmbedded(tapeID: tape.id, image: uiImg)
+            activeCoverImage = stored.image
+            activeCoverRevision = stored.revision
+            renderState.hasCoverArt = true
+            refreshLabelCacheKey()
+            requestRender()
+            return
+        }
         // Immediately show built-in / cached / fallback cover with explicit revision identity (S07 / P1-D)
         let entry = artworkRepository.resolveImmediate(for: tape)
         activeCoverImage = entry?.image
@@ -491,7 +504,8 @@ final class PlayerController: ObservableObject {
             tapeID: activeTape?.id ?? "empty",
             artworkVersion: (activeTape?.artworkVersion ?? 1) * 10_000 + activeCoverRevision,
             theme: theme,
-            title: title
+            title: title,
+            sideLabel: activeSideLabel
         )
     }
 
@@ -574,6 +588,59 @@ final class PlayerController: ObservableObject {
             refreshLabelCacheKey()
             requestRender()
         }
+    }
+
+    /// G03: Persists user-chosen photo as 1:1 square JPEG cover and refreshes live 3D cassette label.
+    func saveCustomCover(tapeID: String, imageData: Data) throws {
+        guard let store else { throw LibraryStore.StoreError.notFound }
+        guard let uiImage = UIImage(data: imageData) else { return }
+        let side = min(uiImage.size.width, uiImage.size.height)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512))
+        let square = renderer.image { _ in
+            let scale = 512.0 / max(side, 1.0)
+            let drawW = uiImage.size.width * scale
+            let drawH = uiImage.size.height * scale
+            uiImage.draw(in: CGRect(x: (512.0 - drawW) * 0.5, y: (512.0 - drawH) * 0.5, width: drawW, height: drawH))
+        }
+        guard let jpeg = square.jpegData(compressionQuality: 0.88), let cg = square.cgImage else { return }
+        try store.saveCustomCover(id: tapeID, jpegData: jpeg)
+        let stored = artworkRepository.storeEmbedded(tapeID: tapeID, image: cg)
+        rebuildTapeList()
+        if activeTape?.id == tapeID {
+            activeTape = tapes.first(where: { $0.id == tapeID })
+            activeCoverImage = stored.image
+            activeCoverRevision = stored.revision
+            renderState.hasCoverArt = true
+            refreshLabelCacheKey()
+            updateNowPlaying()
+            requestRender()
+        }
+    }
+
+    /// G02: Flips active cassette between SIDE A and SIDE B with 180-degree 3D flip animation.
+    func flipCassetteSide() {
+        guard activeTape != nil, phase != .empty, phase != .loading, phase != .jammed else { return }
+        if phase == .playing {
+            pressPause()
+        }
+        let skip = skipLongAnimations || shouldSkipAnimations
+        let events = mechanics.beginFlipSide(loadInstance: deck.load, skipAnimations: skip)
+        feedback.handle(events)
+        if mechanics.takeFlipApex() {
+            applyFlipSideSwap()
+        }
+        requestRender()
+    }
+
+    private func applyFlipSideSwap() {
+        activeSideLabel = (activeSideLabel == "SIDE A") ? "SIDE B" : "SIDE A"
+        if let tape = activeTape, tape.tracks.count >= 2 {
+            let targetTrack = (activeSideLabel == "SIDE B") ? (tape.tracks.count / 2) : 0
+            apply(deck.selectTrack(targetTrack))
+        }
+        refreshLabelCacheKey()
+        updateNowPlaying()
+        requestRender()
     }
 
     /// V06: Creates a Mixtape referencing existing local audio files with zero duplication.
@@ -819,6 +886,9 @@ final class PlayerController: ObservableObject {
         if let closedLoad = mechanics.takeDoorClosedLoad() {
             deck.closeDoor(load: closedLoad)
         }
+        if mechanics.takeFlipApex() {
+            applyFlipSideSwap()
+        }
 
         let targetHead: Float = (phase == .playing || phase == .paused) ? 1.0 : 0.0
         headEngageCurrent += (targetHead - headEngageCurrent) * Float(1.0 - exp(-18.0 * dt))
@@ -868,6 +938,7 @@ final class PlayerController: ObservableObject {
         state.cassetteOffsetY = mechanics.cassetteOffsetY
         state.cassetteOffsetZ = mechanics.cassetteOffsetZ
         state.cassettePitch = mechanics.cassettePitch
+        state.cassetteFlipYaw = mechanics.cassetteFlipYaw
         state.cassetteVisible = mechanics.cassetteVisible
         state.supplyRadiusScale = leftVisual / 7.05
         state.takeUpRadiusScale = rightVisual / 5.6

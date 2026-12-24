@@ -11,6 +11,7 @@ struct DeckPlayerScreen: View {
     @State private var showSettings = false
     @State private var showEditor = false
     @State private var focusMode = false
+    @State private var isDropTargeted = false
     @State private var windingState = WindingGestureState()
 
     private let studioBG = Color(red: 0.04, green: 0.045, blue: 0.06)
@@ -265,8 +266,18 @@ struct DeckPlayerScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                        .stroke(isDropTargeted ? Color.orange : Color.white.opacity(0.08), lineWidth: isDropTargeted ? 2.5 : 1)
                 )
+                .dropDestination(for: String.self) { items, _ in
+                    guard let tapeID = items.first,
+                          let tape = controller.tapes.first(where: { $0.id == tapeID }) else { return false }
+                    controller.selectTape(tape)
+                    return true
+                } isTargeted: { targeted in
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        isDropTargeted = targeted
+                    }
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(controller.tr("app.title"))
                 .accessibilityValue("\(controller.activeTape?.title ?? controller.tr("track.empty"))，\(controller.statusLabel)，\(formatTime(controller.displayPosition))")
@@ -407,9 +418,30 @@ struct DeckPlayerScreen: View {
             .frame(height: 8)
             HStack {
                 let count = controller.activeTape?.tracks.count ?? 0
-                Text(count > 0 ? "SIDE A · TRACK \(controller.currentTrackIndex + 1)/\(count)" : "SIDE A")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
+                Button {
+                    controller.flipCassetteSide()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(controller.activeSideLabel)
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .disabled(controller.activeTape == nil || controller.isJammed)
+                .accessibilityLabel("Flip Cassette Side")
+                .accessibilityIdentifier("deck.btn.flip")
+
+                if count > 0 {
+                    Text("· TRACK \(controller.currentTrackIndex + 1)/\(count)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
                 Spacer()
                 Text("\(controller.tr("lcd.tape_total")) \(formatTime(controller.displayPosition)) / \(controller.hasUnknownDuration ? "--:--" : formatTime(controller.totalDuration))")
                     .font(.system(size: 10, design: .monospaced))
