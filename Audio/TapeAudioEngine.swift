@@ -2,148 +2,143 @@ import AVFoundation
 import CoreGraphics
 import Darwin
 import Foundation
-import os
+import Synchronization
 #if os(iOS)
 import MediaPlayer
 import UIKit
 #endif
 
-/// Thread-safe real-time stereo PCM playback core rendered through `AVAudioSourceNode`
-/// so `TapeDSPProcessor` (head bump, saturation, HF rolloff, wow/flutter) and independent
-/// `staticNoiseEnabled` tape hiss execute LIVE on the audio graph with zero allocation in render!
+/// S03: True lock-free real-time stereo PCM render core invoked by `AVAudioSourceNode`.
+/// - ZERO locks, ZERO heap allocations, ZERO disk I/O, ZERO Task creation inside `render()`!
+/// - Consumes fixed-capacity (~1 MiB) SPSC `PCMBufferQueue` fed by background `StreamingDecoder`.
+/// - Parameters & control state cross the real-time boundary exclusively via `Synchronization.Atomic`.
 final class DSPPlaybackCore: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock()
+    let ring = PCMBufferQueue(capacityPowerOfTwo: 17) // 131,072 stereo frames (~1.0 MiB flat!)
+    lazy var decoder = StreamingDecoder(ring: ring)
+
     private let dsp = TapeDSPProcessor()
-
-    private var leftSamples: [Float] = []
-    private var rightSamples: [Float] = []
-    private var totalFrames: Int = 0
-    private var readCursor: Int = 0
-    private var sampleRate: Double = 48_000
-    private var playing: Bool = false
-    private var activeTicket: Deck.Ticket?
-    private var activeGeneration: UInt64 = 0
-    private var currentTrack: Int = 0
-    private var endSignaled: Bool = false
-    private var lastHostTime: UInt64 = 0
-
-    var onTrackFinished: (@Sendable (Deck.Ticket, UInt64, Int) -> Void)?
+    private let playingFlag = Atomic<Bool>(false)
+    private let endSignaledFlag = Atomic<Bool>(false)
+    private let playedFrames = Atomic<Int>(0)
+    private let startFrame = Atomic<Int>(0)
+    private let sampleRateBits = Atomic<UInt64>(Double(48_000).bitPattern)
+    private let dspFlags = Atomic<UInt32>(0) // bit 0: dspEnabled, bit 1: staticNoiseEnabled
+    private let dspResetNeeded = Atomic<Bool>(false)
+    private let underrunCount = Atomic<Int>(0)
+    private let lastHostTime = Atomic<UInt64>(0)
 
     var dspParameters: TapeDSPProcessor.Parameters {
-        get { lock.withLock { dsp.parameters } }
-        set { lock.withLock { dsp.parameters = newValue } }
+        get {
+            let f = dspFlags.load(ordering: .acquiring)
+            return TapeDSPProcessor.Parameters(
+                dspEnabled: (f & 1) != 0,
+                staticNoiseEnabled: (f & 2) != 0
+            )
+        }
+        set {
+            var bits: UInt32 = 0
+            if newValue.dspEnabled { bits |= 1 }
+            if newValue.staticNoiseEnabled { bits |= 2 }
+            dspFlags.store(bits, ordering: .releasing)
+        }
+    }
+
+    var underruns: Int {
+        underrunCount.load(ordering: .acquiring)
     }
 
     func resetDSPState() {
-        lock.withLock { dsp.resetState() }
+        dspResetNeeded.store(true, ordering: .releasing)
     }
 
-    func loadTrack(
-        left: [Float],
-        right: [Float],
-        sampleRate: Double,
-        startFrame: Int,
-        ticket: Deck.Ticket,
-        generation: UInt64,
-        trackIndex: Int
-    ) {
-        lock.withLock {
-            self.leftSamples = left
-            self.rightSamples = right
-            self.totalFrames = min(left.count, right.count)
-            self.readCursor = min(max(0, startFrame), self.totalFrames)
-            self.sampleRate = sampleRate
-            self.activeTicket = ticket
-            self.activeGeneration = generation
-            self.currentTrack = trackIndex
-            self.endSignaled = false
-            self.playing = true
-            self.lastHostTime = mach_absolute_time()
-            self.dsp.resetState()
-        }
+    func beginTrack(url: URL, startFrame: AVAudioFramePosition, epoch: UInt64) throws -> Double {
+        playingFlag.store(false, ordering: .releasing)
+        endSignaledFlag.store(false, ordering: .releasing)
+        let rate = try decoder.start(url: url, startFrame: startFrame, epoch: epoch)
+        self.startFrame.store(Int(startFrame), ordering: .releasing)
+        self.playedFrames.store(0, ordering: .releasing)
+        self.sampleRateBits.store(rate.bitPattern, ordering: .releasing)
+        self.dspResetNeeded.store(true, ordering: .releasing)
+        self.lastHostTime.store(mach_absolute_time(), ordering: .releasing)
+        self.playingFlag.store(true, ordering: .releasing)
+        return rate
     }
 
     func pause() {
-        lock.withLock {
-            self.playing = false
-        }
+        playingFlag.store(false, ordering: .releasing)
     }
 
     func halt() {
-        lock.withLock {
-            self.playing = false
-            self.activeTicket = nil
-            self.endSignaled = false
-        }
+        playingFlag.store(false, ordering: .releasing)
+        endSignaledFlag.store(false, ordering: .releasing)
+        decoder.stop()
+        ring.reset()
     }
 
-    func readPosition() -> (ticket: Deck.Ticket, track: Int, offset: Double, sampleRate: Double, hostTime: UInt64)? {
-        lock.withLock {
-            guard playing, let ticket = activeTicket, sampleRate > 0 else { return nil }
-            let offset = Double(min(readCursor, totalFrames)) / sampleRate
-            return (ticket, currentTrack, offset, sampleRate, lastHostTime)
-        }
+    /// Consumes a one-shot natural-end signal from the non-real-time control thread.
+    func takeEndSignaled() -> Bool {
+        endSignaledFlag.exchange(false, ordering: .acquiringAndReleasing)
+    }
+
+    func readPosition() -> (offset: Double, sampleRate: Double, hostTime: UInt64)? {
+        guard playingFlag.load(ordering: .acquiring) else { return nil }
+        let sr = Double(bitPattern: sampleRateBits.load(ordering: .acquiring))
+        guard sr > 0 else { return nil }
+        let totalFrame = startFrame.load(ordering: .acquiring) + playedFrames.load(ordering: .acquiring)
+        let host = lastHostTime.load(ordering: .acquiring)
+        return (Double(totalFrame) / sr, sr, host)
     }
 
     /// Real-time audio render callback invoked by `AVAudioSourceNode` (stereo non-interleaved Float32).
+    /// STRICTLY LOCK-FREE, ALLOCATION-FREE, I/O-FREE, AND TASK-FREE!
     func render(frameCount: Int, outputBuffers: UnsafeMutableAudioBufferListPointer, hostTime: UInt64) -> OSStatus {
-        var finishEvent: (Deck.Ticket, UInt64, Int)?
-
-        lock.lock()
         let n = frameCount
-        if outputBuffers.count >= 2,
-           let outL = outputBuffers[0].mData?.assumingMemoryBound(to: Float.self),
-           let outR = outputBuffers[1].mData?.assumingMemoryBound(to: Float.self) {
-            if !playing || totalFrames == 0 {
-                memset(outL, 0, n * MemoryLayout<Float>.size)
-                memset(outR, 0, n * MemoryLayout<Float>.size)
-            } else {
-                let available = max(0, totalFrames - readCursor)
-                let toCopy = min(n, available)
-
-                if toCopy > 0 {
-                    leftSamples.withUnsafeBufferPointer { srcL in
-                        rightSamples.withUnsafeBufferPointer { srcR in
-                            if let baseL = srcL.baseAddress, let baseR = srcR.baseAddress {
-                                memcpy(outL, baseL + readCursor, toCopy * MemoryLayout<Float>.size)
-                                memcpy(outR, baseR + readCursor, toCopy * MemoryLayout<Float>.size)
-                            }
-                        }
-                    }
-                    readCursor += toCopy
-                }
-                if toCopy < n {
-                    memset(outL + toCopy, 0, (n - toCopy) * MemoryLayout<Float>.size)
-                    memset(outR + toCopy, 0, (n - toCopy) * MemoryLayout<Float>.size)
-                }
-
-                // LIVE stereo Tape DSP + independent Static Noise processing!
-                dsp.processStereo(left: outL, right: outR, frameCount: n, sampleRate: sampleRate)
-                lastHostTime = hostTime > 0 ? hostTime : mach_absolute_time()
-
-                if readCursor >= totalFrames && !endSignaled, let ticket = activeTicket {
-                    endSignaled = true
-                    playing = false
-                    finishEvent = (ticket, activeGeneration, currentTrack)
-                }
-            }
-        } else {
+        guard outputBuffers.count >= 2,
+              let outL = outputBuffers[0].mData?.assumingMemoryBound(to: Float.self),
+              let outR = outputBuffers[1].mData?.assumingMemoryBound(to: Float.self) else {
             for b in outputBuffers {
                 if let ptr = b.mData { memset(ptr, 0, Int(b.mDataByteSize)) }
             }
+            return noErr
         }
-        lock.unlock()
 
-        if let (ticket, gen, track) = finishEvent {
-            onTrackFinished?(ticket, gen, track)
+        guard playingFlag.load(ordering: .acquiring) else {
+            memset(outL, 0, n * MemoryLayout<Float>.size)
+            memset(outR, 0, n * MemoryLayout<Float>.size)
+            return noErr
         }
+
+        if dspResetNeeded.exchange(false, ordering: .acquiringAndReleasing) {
+            dsp.resetState()
+        }
+
+        let got = ring.read(outLeft: outL, outRight: outR, count: n)
+        if got < n {
+            memset(outL + got, 0, (n - got) * MemoryLayout<Float>.size)
+            memset(outR + got, 0, (n - got) * MemoryLayout<Float>.size)
+            if ring.eofFlag.load(ordering: .acquiring) && ring.availableToRead == 0 {
+                playingFlag.store(false, ordering: .releasing)
+                endSignaledFlag.store(true, ordering: .releasing)
+            } else {
+                _ = underrunCount.wrappingAdd(1, ordering: .relaxed)
+            }
+        }
+
+        let flags = dspFlags.load(ordering: .acquiring)
+        dsp.parameters.dspEnabled = (flags & 1) != 0
+        dsp.parameters.staticNoiseEnabled = (flags & 2) != 0
+        let sr = Double(bitPattern: sampleRateBits.load(ordering: .acquiring))
+        dsp.processStereo(left: outL, right: outR, frameCount: n, sampleRate: sr > 0 ? sr : 48_000)
+
+        _ = playedFrames.wrappingAdd(got, ordering: .releasing)
+        lastHostTime.store(hostTime > 0 ? hostTime : mach_absolute_time(), ordering: .releasing)
         return noErr
     }
 }
 
-/// Multi-track local audio playback engine with LIVE Tape DSP + Static Noise processing,
-/// ticket-guarded callbacks, natural cross-track continuation, unified SFX mixer attachment (H10),
-/// and iOS Now Playing / Remote Command integration.
+/// Multi-track local audio playback engine with STREAMING background decoding,
+/// LOCK-FREE real-time stereo Tape DSP + Static Noise processing, unified SFX mixer attachment (H10),
+/// non-real-time completion polling, and iOS Now Playing / Remote Command integration.
 @MainActor
 final class TapeAudioEngine {
     struct PositionReading {
@@ -158,10 +153,13 @@ final class TapeAudioEngine {
     let dspCore = DSPPlaybackCore()
     private var sourceNode: AVAudioSourceNode?
     private var connectedSampleRate: Double = 0
-    private var files: [AVAudioFile] = []
+    private var trackURLs: [URL] = []
+    private var trackDurations: [Double] = []
+    private var trackSampleRates: [Double] = []
     private var activeTicket: Deck.Ticket?
     private var currentTrack = 0
     private var scheduleGeneration: UInt64 = 0
+    private var completionMonitorTask: Task<Void, Never>?
 
     var onTrackAdvanced: ((Deck.Ticket, Int) -> Void)?
     var onPlaybackEnded: ((Deck.Ticket) -> Void)?
@@ -179,18 +177,26 @@ final class TapeAudioEngine {
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
     init() {
-        dspCore.onTrackFinished = { [weak self] ticket, gen, trackIdx in
-            Task { @MainActor [weak self] in
-                guard let self, self.scheduleGeneration == gen, self.activeTicket == ticket else { return }
-                self.advanceOrFinish(ticket: ticket, generation: gen, finishedTrack: trackIdx)
-            }
-        }
         setupNotificationsAndRemoteCommands()
+        startCompletionMonitor()
     }
 
     deinit {
         for token in observers {
             NotificationCenter.default.removeObserver(token)
+        }
+    }
+
+    private func startCompletionMonitor() {
+        completionMonitorTask?.cancel()
+        completionMonitorTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let self else { return }
+                if self.dspCore.takeEndSignaled(), let ticket = self.activeTicket {
+                    self.advanceOrFinish(ticket: ticket, generation: self.scheduleGeneration, finishedTrack: self.currentTrack)
+                }
+            }
         }
     }
 
@@ -212,8 +218,8 @@ final class TapeAudioEngine {
         }
     }
 
-    /// Validates an audio file for local import (supports MP3, AAC/M4A, standalone .aac, CAF, WAV)
-    /// by actually decoding PCM frames to catch corrupted or truncated files (P1-05).
+    /// Validates an audio file for local import (MP3, M4A/AAC, standalone .aac, WAV, FLAC, CAF)
+    /// by actually decoding PCM frames to catch corrupted or truncated files (P1-05 / S02).
     nonisolated static func inspectAudioFile(at url: URL) -> (duration: Double?, error: String?) {
         do {
             let file = try AVAudioFile(forReading: url)
@@ -240,8 +246,8 @@ final class TapeAudioEngine {
         }
     }
 
-    /// Generates 4 curated, copyright-free retro cassette albums for immediate DECK-MAN-style immersion.
-    static func ensureBuiltInAlbums(in tapesRoot: URL) throws -> [TapeRecord] {
+    /// Generates 4 curated, copyright-free retro cassette albums (nonisolated so it can run off MainActor!).
+    nonisolated static func ensureBuiltInAlbums(in tapesRoot: URL) throws -> [TapeRecord] {
         struct TrackSeed {
             let id: String
             let title: String
@@ -355,8 +361,7 @@ final class TapeAudioEngine {
         return builtIns
     }
 
-    /// Backward-compatible single demo tape generator used by older test scripts.
-    static func ensureBuiltInDemoTracks(in directory: URL) throws -> [TrackRecord] {
+    nonisolated static func ensureBuiltInDemoTracks(in directory: URL) throws -> [TrackRecord] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let specs: [(id: String, title: String, file: String, rate: Double, seconds: Double, freqs: [Double])] = [
             ("demo-01", "01 · Night Train (48 kHz)", "01-night-train.caf", 48_000, 14, [220.0, 277.18, 329.63, 440.0]),
@@ -380,7 +385,7 @@ final class TapeAudioEngine {
         return records
     }
 
-    private static func synthesizeStereoTrack(
+    nonisolated private static func synthesizeStereoTrack(
         to url: URL, rate: Double, seconds: Double, freqs: [Double], tempo: Double, style: Int
     ) throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
@@ -400,7 +405,6 @@ final class TapeAudioEngine {
             let chord = 0.05 * sin(2.0 * .pi * freqs[1] * 0.5 * t) + 0.04 * sin(2.0 * .pi * freqs[2] * 0.5 * t)
             let harmonic = style == 3 ? 0.35 * sin(6.0 * .pi * f * t) : 0.22 * sin(4.0 * .pi * f * t)
             let lead = 0.16 * env * (sin(2.0 * .pi * f * t) + harmonic)
-            // Subtle stereo chorus width
             let pan = 0.5 + 0.22 * sin(2.0 * .pi * 0.35 * t + Double(style))
             let fadeIn = min(1.0, t / 0.08)
             let fadeOut = t > seconds - 0.5 ? max(0.0, (seconds - t) / 0.5) : 1.0
@@ -415,26 +419,28 @@ final class TapeAudioEngine {
 
     func prepare(urls: [URL]) throws -> [Double] {
         halt()
-        var opened: [AVAudioFile] = []
         var durations: [Double] = []
+        var rates: [Double] = []
         for url in urls {
             let file = try AVAudioFile(forReading: url)
             let rate = file.processingFormat.sampleRate
             guard rate.isFinite, rate > 0, file.length > 0 else {
                 throw EngineError.invalidAudioFile(url.lastPathComponent)
             }
-            opened.append(file)
             durations.append(Double(file.length) / rate)
+            rates.append(rate)
         }
-        files = opened
+        trackURLs = urls
+        trackDurations = durations
+        trackSampleRates = rates
         return durations
     }
 
     func start(ticket: Deck.Ticket, track index: Int, at seconds: Double) throws {
-        guard files.indices.contains(index), seconds.isFinite else {
+        guard trackURLs.indices.contains(index), seconds.isFinite else {
             throw EngineError.invalidTrack
         }
-        scheduleGeneration += 1
+        scheduleGeneration &+= 1
         let gen = scheduleGeneration
         dspCore.pause()
         activeTicket = ticket
@@ -450,22 +456,25 @@ final class TapeAudioEngine {
     }
 
     func pause() {
-        scheduleGeneration += 1
+        scheduleGeneration &+= 1
         dspCore.pause()
     }
 
     func halt() {
-        scheduleGeneration += 1
+        scheduleGeneration &+= 1
         dspCore.halt()
         activeTicket = nil
     }
 
     func read() -> PositionReading? {
-        guard let r = dspCore.readPosition() else { return nil }
+        guard let ticket = activeTicket,
+              let r = dspCore.readPosition(),
+              trackDurations.indices.contains(currentTrack) else { return nil }
+        let clamped = min(r.offset, trackDurations[currentTrack])
         return PositionReading(
-            ticket: r.ticket,
-            track: r.track,
-            offset: r.offset,
+            ticket: ticket,
+            track: currentTrack,
+            offset: clamped,
             sampleRate: r.sampleRate,
             hostTime: r.hostTime
         )
@@ -511,8 +520,6 @@ final class TapeAudioEngine {
     }
 
     #if os(iOS)
-    /// nonisolated helper so MPMediaItemArtwork's requestHandler closure does NOT inherit @MainActor
-    /// isolation (MPNowPlayingInfoCenter invokes it on a background accessQueue under Swift 6).
     private nonisolated static func makeMediaArtwork(from cgImage: CGImage) -> MPMediaItemArtwork {
         let size = CGSize(width: cgImage.width, height: cgImage.height)
         return MPMediaItemArtwork(boundsSize: size) { _ in
@@ -521,8 +528,7 @@ final class TapeAudioEngine {
     }
     #endif
 
-    /// nonisolated factory so AVAudioSourceNode's ObjC render block does NOT inherit @MainActor
-    /// isolation (CoreAudio invokes it on the real-time AURemoteIO::IOThread under Swift 6).
+    /// nonisolated factory so AVAudioSourceNode's ObjC render block NEVER inherits @MainActor isolation.
     private nonisolated static func makeSourceNode(format: AVAudioFormat, core: DSPPlaybackCore) -> AVAudioSourceNode {
         AVAudioSourceNode(format: format) { _, timestamp, frameCount, audioBufferList in
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
@@ -551,86 +557,37 @@ final class TapeAudioEngine {
         connectedSampleRate = sampleRate
     }
 
-    private func decodeStereoPCM(from file: AVAudioFile) throws -> (left: [Float], right: [Float], sampleRate: Double) {
-        let format = file.processingFormat
-        let rate = format.sampleRate
-        let total = Int(file.length)
-        guard total > 0, rate > 0 else {
-            throw EngineError.invalidAudioFile(file.url.lastPathComponent)
-        }
-        file.framePosition = 0
-        var left = [Float]()
-        var right = [Float]()
-        left.reserveCapacity(total)
-        right.reserveCapacity(total)
-
-        let chunkCapacity: AVAudioFrameCount = 16_384
-        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunkCapacity) else {
-            throw EngineError.invalidAudioFile(file.url.lastPathComponent)
-        }
-        while file.framePosition < file.length {
-            buf.frameLength = 0
-            try file.read(into: buf, frameCount: chunkCapacity)
-            let n = Int(buf.frameLength)
-            if n == 0 { break }
-            guard let chData = buf.floatChannelData else { break }
-            let ch0 = UnsafeBufferPointer(start: chData[0], count: n)
-            left.append(contentsOf: ch0)
-            if format.channelCount >= 2 {
-                let ch1 = UnsafeBufferPointer(start: chData[1], count: n)
-                right.append(contentsOf: ch1)
-            } else {
-                right.append(contentsOf: ch0)
-            }
-        }
-        guard !left.isEmpty else {
-            throw EngineError.invalidAudioFile(file.url.lastPathComponent)
-        }
-        return (left, right, rate)
-    }
-
     private func scheduleAndPlay(ticket: Deck.Ticket, generation: UInt64, track index: Int, at seconds: Double) throws {
-        guard files.indices.contains(index) else { return }
-        let file = files[index]
-        let format = file.processingFormat
-        let duration = Double(file.length) / format.sampleRate
+        guard trackURLs.indices.contains(index) else { return }
+        let url = trackURLs[index]
+        let duration = trackDurations[index]
+        let rate = trackSampleRates[index]
         let clampedSeconds = min(max(0, seconds), duration)
-        let startFrame = Int(clampedSeconds * format.sampleRate)
-        let remaining = Int(file.length) - startFrame
+        let startFrame = AVAudioFramePosition(clampedSeconds * rate)
 
-        if remaining <= 0 {
+        if clampedSeconds >= duration - 0.005 {
             advanceOrFinish(ticket: ticket, generation: generation, finishedTrack: index)
             return
         }
 
-        let pcm = try decodeStereoPCM(from: file)
-        try ensureSourceNode(sampleRate: pcm.sampleRate)
+        let actualRate = try dspCore.beginTrack(url: url, startFrame: startFrame, epoch: generation)
+        try ensureSourceNode(sampleRate: actualRate)
         if !engine.isRunning {
             try engine.start()
         }
-
         currentTrack = index
-        dspCore.loadTrack(
-            left: pcm.left,
-            right: pcm.right,
-            sampleRate: pcm.sampleRate,
-            startFrame: startFrame,
-            ticket: ticket,
-            generation: generation,
-            trackIndex: index
-        )
     }
 
     private func advanceOrFinish(ticket: Deck.Ticket, generation: UInt64, finishedTrack: Int) {
         guard scheduleGeneration == generation, activeTicket == ticket else { return }
         let nextIndex = finishedTrack + 1
-        if files.indices.contains(nextIndex) {
+        if trackURLs.indices.contains(nextIndex) {
             dspCore.pause()
             do {
                 try scheduleAndPlay(ticket: ticket, generation: generation, track: nextIndex, at: 0)
+                PlaybackDiagnostics.shared.incrementCrossTrack()
                 onTrackAdvanced?(ticket, nextIndex)
             } catch {
-                // H07: Cross-track scheduling failure is distinct from natural end!
                 halt()
                 onCrossTrackFailed?(ticket, nextIndex, error.localizedDescription)
             }
@@ -684,8 +641,6 @@ final class TapeAudioEngine {
     }
 
     #if os(iOS)
-    /// nonisolated helper so MPRemoteCommand's ObjC target block does NOT inherit @MainActor
-    /// isolation if MediaRemote dispatches on a background queue under Swift 6.
     private nonisolated static func registerRemoteTarget(
         _ command: MPRemoteCommand,
         action: @escaping @Sendable () -> Void

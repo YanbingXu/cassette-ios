@@ -20,6 +20,7 @@ echo "=== 3/4 Metal Shader Compilation (iOS) ==="
 Scripts/test-metal.sh
 
 echo "=== 4/4 Mac GPU Three-Theme & IBL Capture ==="
-Scripts/capture-materials.sh "$PWD/evidence/V1/themes" v1-themes
+capture_out="${CASSETTE_CAPTURE_OUT:-$scratch/themes}"
+Scripts/capture-materials.sh "$capture_out" v1-themes
 
 echo "ALL AUTOMATED REGRESSION CHECKS PASSED"
