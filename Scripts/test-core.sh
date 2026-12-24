@@ -7,5 +7,5 @@ sdk="$developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 "$swift" -version
-"$swift" -swift-version 6 -sdk "$sdk" -module-cache-path "$scratch/cache" Core/*.swift Materials/MaterialScene.swift Materials/USDZChassisLoader.swift Audio/TapeDSP.swift Tests/CoreChecks.swift -o "$scratch/core-checks"
+"$swift" -swift-version 6 -sdk "$sdk" -module-cache-path "$scratch/cache" Core/*.swift Materials/MaterialScene.swift Materials/USDZChassisLoader.swift Materials/ChassisProvider.swift Audio/TapeDSP.swift Tests/CoreChecks.swift -o "$scratch/core-checks"
 "$scratch/core-checks"

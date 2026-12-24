@@ -9,7 +9,7 @@ trap 'rm -rf "$scratch"' EXIT
 
 echo "=== 1/4 Core + Physics + Foldable + USDZ + DSP + Store Regression ==="
 "$swift" -swift-version 6 -sdk "$sdk" -module-cache-path "$scratch/cache" \
-  Core/*.swift Materials/MaterialScene.swift Materials/USDZChassisLoader.swift Audio/TapeDSP.swift Tests/CoreChecks.swift \
+  Core/*.swift Materials/MaterialScene.swift Materials/USDZChassisLoader.swift Materials/ChassisProvider.swift Audio/TapeDSP.swift Tests/CoreChecks.swift \
   -o "$scratch/core-checks"
 "$scratch/core-checks"
 

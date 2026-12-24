@@ -2,11 +2,25 @@ import Foundation
 import ModelIO
 import simd
 
-/// M04 USDZ Extension Specification & Minimal Adapter (Model I/O).
-/// v1.1 ships parametric geometry as the production path while providing a validated USDZ
-/// chassis adapter interface with strict node-name, pivot, and triangle-budget checks.
+/// O01 USDZ Chassis Extension Specification v1.5 & Validator (Model I/O).
+/// Enforces the full 6-key + door pivot + dual reel + magnetic head + label UV node contract
+/// and triangle budget before any external USDZ asset can be activated.
 enum USDZChassisLoader {
-    static let requiredNodes: [String] = ["Chassis", "DoorPivot", "PlayKey", "StopKey", "EjectKey", "ReelL", "ReelR"]
+    static let specVersion = "1.5"
+    static let requiredNodes: [String] = [
+        "Chassis",
+        "DoorPivot",
+        "Key_REW",
+        "Key_PLAY",
+        "Key_PAUSE",
+        "Key_STOP",
+        "Key_FWD",
+        "Key_EJECT",
+        "Reel_Supply",
+        "Reel_TakeUp",
+        "Head_Assembly",
+        "Cassette_Label"
+    ]
     static let maxTriangleBudget: Int = 150_000
 
     struct ValidatedChassis: Equatable {

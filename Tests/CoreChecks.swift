@@ -255,10 +255,17 @@ struct CoreChecks {
         var missingCaught = false
         do { _ = try USDZChassisLoader.validate(asset: emptyAsset) }
         catch USDZChassisLoader.LoadError.missingRequiredNodes(let list) {
-            missingCaught = !list.isEmpty
+            missingCaught = (list.count == USDZChassisLoader.requiredNodes.count)
         } catch {}
         expect(missingCaught, "USDZ missing nodes rejected")
-        print("PASS P02/M04 USDZ adapter: minimal fixture valid, missing-node fallback verified")
+
+        // O02: USDZChassisProvider gracefully falls back to parametric geometry on missing USDZ
+        let missingURL = FileManager.default.temporaryDirectory.appendingPathComponent("nonexistent-r04.usdz")
+        let usdzProvider = USDZChassisProvider(providerID: "r04-test", displayName: "R-04 Test", assetURL: missingURL)
+        expect(usdzProvider.isUsingFallback && usdzProvider.fallbackReason != nil, "USDZChassisProvider records fallback on missing file")
+        let fallbackScene = usdzProvider.buildScene(layout: .sixKey)
+        expect(!fallbackScene.solid.isEmpty && !fallbackScene.window.isEmpty, "USDZChassisProvider fallback builds valid 6-key mesh")
+        print("PASS P02/O01/O02 USDZ 12-node 6-key spec & ChassisProvider graceful fallback verified")
     }
 
     static func runP05P06XPBDAndJamChecks() {
