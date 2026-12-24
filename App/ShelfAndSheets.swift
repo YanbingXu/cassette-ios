@@ -596,32 +596,39 @@ struct TrackListSheet: View {
         NavigationStack {
             List {
                 if let tape = controller.activeTape {
-                    Section(tape.title) {
-                        ForEach(Array(tape.tracks.enumerated()), id: \.element.id) { index, track in
-                            Button {
-                                controller.selectTrack(index)
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    Text(String(format: "%02d", index + 1))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                    Text(track.title)
-                                        .foregroundStyle(index == controller.currentTrackIndex ? .orange : .primary)
-                                        .lineLimit(2)
-                                    Spacer()
-                                    if let d = track.duration {
-                                        Text(String(format: "%02d:%02d", Int(d) / 60, Int(d) % 60))
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    } else {
-                                        Text("--:--")
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
+                    ForEach(TapeSide.allCases, id: \.self) { side in
+                        let indices = tape.trackIndices(for: side)
+                        if !indices.isEmpty {
+                            let sideDur = tape.totalDuration(for: side)
+                            Section("\(side.label) · \(tape.lengthSpec) · \(String(format: "%02d:%02d", Int(sideDur) / 60, Int(sideDur) % 60))") {
+                                ForEach(indices, id: \.self) { index in
+                                    let track = tape.tracks[index]
+                                    Button {
+                                        controller.selectTrack(index)
+                                        dismiss()
+                                    } label: {
+                                        HStack {
+                                            Text(String(format: "%02d", index + 1))
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                            Text(track.title)
+                                                .foregroundStyle(index == controller.currentTrackIndex ? .orange : .primary)
+                                                .lineLimit(2)
+                                            Spacer()
+                                            if let d = track.duration {
+                                                Text(String(format: "%02d:%02d", Int(d) / 60, Int(d) % 60))
+                                                    .font(.caption.monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            } else {
+                                                Text("--:--")
+                                                    .font(.caption.monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
                                     }
+                                    .accessibilityIdentifier("tracks.row.\(index)")
                                 }
                             }
-                            .accessibilityIdentifier("tracks.row.\(index)")
                         }
                     }
                 }

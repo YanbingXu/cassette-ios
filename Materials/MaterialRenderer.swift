@@ -17,6 +17,7 @@ final class MaterialRenderer {
         let theme: ChassisTheme
         let title: String
         var sideLabel: String = "SIDE A"
+        var lengthSpec: String = "C60"
     }
 
     struct RibbonVertex {
@@ -179,7 +180,7 @@ final class MaterialRenderer {
     /// Updates dynamic label / cover texture using full cache identity (H12).
     func updateLabelIfNeeded(key: LabelCacheKey, artist: String = "", accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?) {
         guard key != labelCacheKey else { return }
-        if let tex = try? Self.makeLabelTexture(device, title: key.title, artist: artist, accentRGB: accentRGB, artwork: artwork, sideLabel: key.sideLabel) {
+        if let tex = try? Self.makeLabelTexture(device, title: key.title, artist: artist, accentRGB: accentRGB, artwork: artwork, sideLabel: key.sideLabel, lengthSpec: key.lengthSpec) {
             labelTexture = tex
             labelCacheKey = key
         }
@@ -425,7 +426,7 @@ final class MaterialRenderer {
 
     // MARK: - Dynamic Cover & Cassette Label Texture (P03 / R05 1:1 Aspect)
 
-    private static func makeLabelTexture(_ device: MTLDevice, title: String, artist: String, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?, sideLabel: String = "SIDE A") throws -> MTLTexture {
+    private static func makeLabelTexture(_ device: MTLDevice, title: String, artist: String, accentRGB: (CGFloat, CGFloat, CGFloat), artwork: CGImage?, sideLabel: String = "SIDE A", lengthSpec: String = "C60") throws -> MTLTexture {
         // Exact 5.565:1 aspect matching 59 x 10.6 mm cassette label so square album art has ZERO horizontal distortion!
         let w = 640, h = 115
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: w, height: h, mipmapped: false)
@@ -476,7 +477,7 @@ final class MaterialRenderer {
         ctx.textPosition = CGPoint(x: textX, y: 58)
         CTLineDraw(CTLineCreateWithAttributedString(titleAttr), ctx)
 
-        let sub = artist.isEmpty ? "\(sideLabel) · CrO2 60" : "\(artist.prefix(18)) · \(sideLabel)"
+        let sub = artist.isEmpty ? "\(sideLabel) · \(lengthSpec) CrO2" : "\(artist.prefix(16)) · \(sideLabel) · \(lengthSpec)"
         let subFont = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 15, nil)
         let subAttr = NSAttributedString(string: sub, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): subFont,

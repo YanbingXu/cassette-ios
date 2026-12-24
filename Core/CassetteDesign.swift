@@ -51,3 +51,37 @@ enum CassetteShellStyle: String, CaseIterable, Codable, Equatable, Sendable {
         }
     }
 }
+
+/// P01: Physical cassette tape side (Side A vs Side B).
+enum TapeSide: String, CaseIterable, Codable, Equatable, Sendable {
+    case sideA = "A"
+    case sideB = "B"
+
+    var label: String {
+        switch self {
+        case .sideA: return "SIDE A"
+        case .sideB: return "SIDE B"
+        }
+    }
+}
+
+/// P01: Classic cassette tape duration specifications printed on the 3D shell label.
+enum TapeLengthSpec: String, CaseIterable, Codable, Equatable, Sendable {
+    case c46 = "C46"
+    case c60 = "C60"
+    case c90 = "C90"
+
+    var totalMinutes: Int {
+        switch self {
+        case .c46: return 46
+        case .c60: return 60
+        case .c90: return 90
+        }
+    }
+
+    var sideMinutes: Int { totalMinutes / 2 }
+
+    var labelBadge: String {
+        "\(rawValue) · \(sideMinutes)m/side"
+    }
+}

@@ -10,6 +10,7 @@ struct CassetteEditorSheet: View {
     @State private var editTitle = ""
     @State private var editArtist = ""
     @State private var editShell: CassetteShellStyle = .classicBrown
+    @State private var editLengthSpec: TapeLengthSpec = .c60
     @State private var editAccent = "#D95D2B"
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var photoStatusMessage: String?
@@ -18,8 +19,10 @@ struct CassetteEditorSheet: View {
     @State private var mixTitle = "Late Night Mix Vol. 1"
     @State private var mixArtist = "CUSTOM MIXTAPE"
     @State private var mixShell: CassetteShellStyle = .studioOrange
+    @State private var mixLengthSpec: TapeLengthSpec = .c60
     @State private var mixAccent = "#D95D2B"
     @State private var selectedTrackKeys: Set<String> = []
+    @State private var selectedTrackSides: [String: TapeSide] = [:]
     @State private var errorMessage: String?
 
     private let accentChoices = ["#D95D2B", "#2F6690", "#C89B3C", "#5B8A5A", "#B84A62", "#6C5CE7"]
@@ -103,6 +106,11 @@ struct CassetteEditorSheet: View {
             Section(controller.tr("editor.label_section")) {
                 TextField(controller.tr("import.label_placeholder"), text: $editTitle)
                 TextField("Artist / Subtitle", text: $editArtist)
+                Picker(controller.language == .en ? "Tape Length" : "磁带规格", selection: $editLengthSpec) {
+                    ForEach(TapeLengthSpec.allCases, id: \.self) { spec in
+                        Text(spec.labelBadge).tag(spec)
+                    }
+                }
                 accentPicker(selection: $editAccent)
                 if let tape = controller.activeTape, tape.sourceType == .local {
                     PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
@@ -158,31 +166,57 @@ struct CassetteEditorSheet: View {
                         Text(controller.language == .en ? style.displayNameEN : style.displayNameZH).tag(style)
                     }
                 }
+                Picker(controller.language == .en ? "Tape Length" : "磁带规格", selection: $mixLengthSpec) {
+                    ForEach(TapeLengthSpec.allCases, id: \.self) { spec in
+                        Text(spec.labelBadge).tag(spec)
+                    }
+                }
                 accentPicker(selection: $mixAccent)
             }
 
             Section("\(controller.tr("editor.pick_tracks")) (\(selectedTrackKeys.count))") {
                 ForEach(localTrackPool, id: \.key) { item in
                     let isSelected = selectedTrackKeys.contains(item.key)
-                    Button {
-                        if isSelected {
-                            selectedTrackKeys.remove(item.key)
-                        } else {
-                            selectedTrackKeys.insert(item.key)
-                        }
-                    } label: {
-                        HStack {
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected ? .orange : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.track.title)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Text(item.tape.title)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                    let assignedSide = selectedTrackSides[item.key] ?? .sideA
+                    HStack {
+                        Button {
+                            if isSelected {
+                                selectedTrackKeys.remove(item.key)
+                            } else {
+                                selectedTrackKeys.insert(item.key)
+                                if selectedTrackSides[item.key] == nil {
+                                    selectedTrackSides[item.key] = (selectedTrackKeys.count % 2 == 0) ? .sideB : .sideA
+                                }
                             }
+                        } label: {
+                            HStack {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isSelected ? .orange : .secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.track.title)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(item.tape.title)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        if isSelected {
+                            Button {
+                                selectedTrackSides[item.key] = (assignedSide == .sideA) ? .sideB : .sideA
+                            } label: {
+                                Text(assignedSide.label)
+                                    .font(.caption2.monospaced().bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(assignedSide == .sideA ? Color.orange.opacity(0.24) : Color.cyan.opacity(0.24), in: Capsule())
+                                    .foregroundStyle(assignedSide == .sideA ? .orange : .cyan)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -211,6 +245,7 @@ struct CassetteEditorSheet: View {
         editArtist = tape.artist
         editAccent = tape.accentHex
         editShell = CassetteShellStyle(rawValue: tape.shellStyle) ?? .classicBrown
+        editLengthSpec = tape.tapeLengthSpec
     }
 
     private func saveCustomization() {
@@ -221,7 +256,8 @@ struct CassetteEditorSheet: View {
                 title: editTitle,
                 artist: editArtist,
                 accentHex: editAccent,
-                shellStyle: editShell
+                shellStyle: editShell,
+                lengthSpec: editLengthSpec
             )
             dismiss()
         } catch {
@@ -238,7 +274,8 @@ struct CassetteEditorSheet: View {
                 duration: item.track.duration,
                 fileExtension: item.track.fileExtension,
                 catalogID: item.track.catalogID,
-                sourceTapeID: item.track.sourceTapeID ?? item.tape.id
+                sourceTapeID: item.track.sourceTapeID ?? item.tape.id,
+                side: selectedTrackSides[item.key] ?? .sideA
             )
         }
         do {
@@ -247,6 +284,7 @@ struct CassetteEditorSheet: View {
                 artist: mixArtist,
                 accentHex: mixAccent,
                 shellStyle: mixShell,
+                lengthSpec: mixLengthSpec,
                 tracks: chosen
             )
             controller.selectTape(created)

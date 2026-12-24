@@ -9,6 +9,8 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
     var catalogID: String?
     /// V06 Mixtape support: references audio file in another local tape's directory without duplicating files!
     var sourceTapeID: String?
+    /// P01: Explicit Side A / Side B assignment (nil falls back to balanced half split).
+    var side: TapeSide?
 
     var effectiveDuration: Double { duration ?? 0 }
 
@@ -19,7 +21,8 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
         duration: Double?,
         fileExtension: String,
         catalogID: String? = nil,
-        sourceTapeID: String? = nil
+        sourceTapeID: String? = nil,
+        side: TapeSide? = nil
     ) {
         self.id = id
         self.title = title
@@ -28,6 +31,7 @@ struct TrackRecord: Codable, Identifiable, Equatable, Sendable {
         self.fileExtension = fileExtension
         self.catalogID = catalogID
         self.sourceTapeID = sourceTapeID
+        self.side = side
     }
 }
 
@@ -49,10 +53,32 @@ struct TapeRecord: Codable, Identifiable, Equatable, Sendable {
     var artworkVersion: Int
     var builtInCoverStyle: String?
     var shellStyle: String
+    var lengthSpec: String
     let createdAt: Date
 
     var totalDuration: Double {
         tracks.reduce(0) { $0 + ($1.duration ?? 0) }
+    }
+
+    var tapeLengthSpec: TapeLengthSpec {
+        TapeLengthSpec(rawValue: lengthSpec) ?? .c60
+    }
+
+    /// P01: Returns the side (`A` or `B`) for track at `index` (honors explicit assignment or splits evenly).
+    func side(forTrackAt index: Int) -> TapeSide {
+        guard tracks.indices.contains(index) else { return .sideA }
+        if let explicit = tracks[index].side { return explicit }
+        guard tracks.count > 1 else { return .sideA }
+        let split = (tracks.count + 1) / 2
+        return index < split ? .sideA : .sideB
+    }
+
+    func trackIndices(for side: TapeSide) -> [Int] {
+        tracks.indices.filter { self.side(forTrackAt: $0) == side }
+    }
+
+    func totalDuration(for side: TapeSide) -> Double {
+        trackIndices(for: side).reduce(0) { $0 + (tracks[$1].duration ?? 0) }
     }
 
     init(
@@ -67,6 +93,7 @@ struct TapeRecord: Codable, Identifiable, Equatable, Sendable {
         artworkVersion: Int = 1,
         builtInCoverStyle: String? = nil,
         shellStyle: String = "classic",
+        lengthSpec: String = "C60",
         createdAt: Date
     ) {
         self.id = id
@@ -80,6 +107,7 @@ struct TapeRecord: Codable, Identifiable, Equatable, Sendable {
         self.artworkVersion = artworkVersion
         self.builtInCoverStyle = builtInCoverStyle
         self.shellStyle = shellStyle
+        self.lengthSpec = lengthSpec
         self.createdAt = createdAt
     }
 
@@ -96,6 +124,7 @@ struct TapeRecord: Codable, Identifiable, Equatable, Sendable {
         artworkVersion = try c.decodeIfPresent(Int.self, forKey: .artworkVersion) ?? 1
         builtInCoverStyle = try c.decodeIfPresent(String.self, forKey: .builtInCoverStyle)
         shellStyle = try c.decodeIfPresent(String.self, forKey: .shellStyle) ?? "classic"
+        lengthSpec = try c.decodeIfPresent(String.self, forKey: .lengthSpec) ?? "C60"
         createdAt = try c.decode(Date.self, forKey: .createdAt)
     }
 }
@@ -344,8 +373,15 @@ final class LibraryStore: @unchecked Sendable {
         PlaybackDiagnostics.shared.recordStoreTransaction(success: true)
     }
 
-    /// V06: Updates custom cassette appearance (shell material, title, artist, accent stripe).
-    func updateCustomization(id: String, title: String, artist: String, accentHex: String, shellStyle: CassetteShellStyle) throws {
+    /// V06 / P01: Updates custom cassette appearance (shell material, title, artist, accent stripe, tape length spec).
+    func updateCustomization(
+        id: String,
+        title: String,
+        artist: String,
+        accentHex: String,
+        shellStyle: CassetteShellStyle,
+        lengthSpec: TapeLengthSpec = .c60
+    ) throws {
         txLock.lock()
         defer { txLock.unlock() }
         var candidate = _index
@@ -356,17 +392,19 @@ final class LibraryStore: @unchecked Sendable {
         if !trimmedArtist.isEmpty { candidate.tapes[idx].artist = trimmedArtist }
         candidate.tapes[idx].accentHex = accentHex
         candidate.tapes[idx].shellStyle = shellStyle.rawValue
+        candidate.tapes[idx].lengthSpec = lengthSpec.rawValue
         candidate.tapes[idx].artworkVersion &+= 1
         try commitCandidateLocked(candidate)
         PlaybackDiagnostics.shared.recordStoreTransaction(success: true)
     }
 
-    /// V06: Creates a Mixtape referencing existing local tracks WITHOUT duplicating audio files on disk!
+    /// V06 / P01: Creates a Mixtape referencing existing local tracks WITHOUT duplicating audio files on disk!
     func createMixtape(
         title: String,
         artist: String,
         accentHex: String,
         shellStyle: CassetteShellStyle,
+        lengthSpec: TapeLengthSpec = .c60,
         tracks: [TrackRecord]
     ) throws -> TapeRecord {
         guard !tracks.isEmpty else { throw StoreError.noValidTracks }
@@ -385,6 +423,7 @@ final class LibraryStore: @unchecked Sendable {
             artworkVersion: 1,
             builtInCoverStyle: nil,
             shellStyle: shellStyle.rawValue,
+            lengthSpec: lengthSpec.rawValue,
             createdAt: Date()
         )
         var candidate = _index
