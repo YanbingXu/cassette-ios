@@ -311,7 +311,11 @@ struct DeckPlayerScreen: View {
 
     @ViewBuilder
     private func deckInteractionOverlay(in size: CGSize) -> some View {
-        let proj = DeckProjection(viewSize: size)
+        let proj = DeckProjection(
+            viewSize: size,
+            yawDegrees: controller.renderState.yaw,
+            pitchDegrees: controller.renderState.pitch
+        )
         let keys = proj.sixKeyGeometry()
 
         Direct3DKeyOverlay(

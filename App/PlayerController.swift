@@ -143,9 +143,16 @@ final class PlayerController: ObservableObject {
         return deck.optionalDurations[deck.track]
     }
 
-    /// Returns the best available 1:1 album cover CGImage for any tape (built-in art, extracted ID3/MP4 art, or stylized fallback).
+    /// P2-10: Unified cover resolution priority (custom-cover.jpg > embedded ID3/MP4 > built-in / fallback).
     func coverImage(for tape: TapeRecord) -> CGImage? {
-        artworkRepository.resolveImmediate(for: tape)?.image
+        if !artworkRepository.hasEmbedded(tapeID: tape.id),
+           let customURL = store?.customCoverURL(tapeID: tape.id),
+           FileManager.default.fileExists(atPath: customURL.path),
+           let data = try? Data(contentsOf: customURL),
+           let cg = UIImage(data: data)?.cgImage {
+            return artworkRepository.storeEmbedded(tapeID: tape.id, image: cg).image
+        }
+        return artworkRepository.resolveImmediate(for: tape)?.image
     }
 
     var needsContinuousRendering: Bool {
@@ -304,12 +311,22 @@ final class PlayerController: ObservableObject {
     private func preloadImportedCovers() {
         guard let store else { return }
         let userTapes = store.index.tapes.filter { !$0.isBuiltInDemo && $0.builtInCoverStyle == nil }
-        // S07: Bounded background extraction (sequential task avoids unbounded concurrent AVURLAsset fanout)
+        // S07 / P2-10: Respect unified priority (custom > embedded > fallback); never overwrite saved custom-cover.jpg!
         Task.detached(priority: .utility) { [weak self] in
             for tape in userTapes.prefix(16) {
+                let customURL = store.customCoverURL(tapeID: tape.id)
+                if FileManager.default.fileExists(atPath: customURL.path),
+                   let data = try? Data(contentsOf: customURL),
+                   let customImg = UIImage(data: data)?.cgImage {
+                    await MainActor.run { [weak self] in
+                        _ = self?.artworkRepository.storeEmbedded(tapeID: tape.id, image: customImg)
+                        self?.objectWillChange.send()
+                    }
+                    continue
+                }
                 guard let firstTrack = tape.tracks.first else { continue }
                 let url = store.trackURL(tapeID: tape.id, track: firstTrack)
-                if let img = await Self.extractEmbeddedArtwork(from: url) {
+                if let img = await LibraryCoordinator.extractEmbeddedArtwork(from: url) {
                     await MainActor.run { [weak self] in
                         _ = self?.artworkRepository.storeEmbedded(tapeID: tape.id, image: img)
                         self?.objectWillChange.send()

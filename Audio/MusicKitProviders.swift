@@ -35,7 +35,7 @@ final class LocalAudioProvider: PlaybackProvider {
 
     func prepare(tape: TapeRecord, resolveLocalURL: (TrackRecord) -> URL) async throws -> [Double?] {
         let urls = tape.tracks.map(resolveLocalURL)
-        let durations = try engine.prepare(urls: urls)
+        let durations = try await engine.prepareAsync(urls: urls)
         engine.dspCore.resetDSPState()
         return durations.map { Optional($0) }
     }

@@ -117,6 +117,8 @@ final class StreamingDecoder: @unchecked Sendable {
                 try file.read(into: buf, frameCount: toRead)
             } catch {
                 fileEOF = true
+                // P2-8: Signal decode error distinctly from normal EOF so engine halts & preserves resume!
+                ring.decodeErrorFlag.store(true, ordering: .releasing)
                 ring.eofFlag.store(true, ordering: .releasing)
                 stopTimerLocked()
                 break

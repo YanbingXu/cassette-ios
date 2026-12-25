@@ -13,6 +13,7 @@ final class PCMBufferQueue: @unchecked Sendable {
     private let writeIndex = Atomic<Int>(0)
     private let readIndex = Atomic<Int>(0)
     let eofFlag = Atomic<Bool>(false)
+    let decodeErrorFlag = Atomic<Bool>(false)
 
     /// `capacityPowerOfTwo`: e.g. 17 -> 131,072 stereo frames (~2.73s @ 48 kHz = 1.0 MiB total).
     init(capacityPowerOfTwo: Int = 17) {
@@ -45,6 +46,7 @@ final class PCMBufferQueue: @unchecked Sendable {
     /// Resets indices when consumer is paused/stopped.
     func reset() {
         eofFlag.store(false, ordering: .releasing)
+        decodeErrorFlag.store(false, ordering: .releasing)
         readIndex.store(0, ordering: .releasing)
         writeIndex.store(0, ordering: .releasing)
     }

@@ -19,6 +19,7 @@ final class DSPPlaybackCore: @unchecked Sendable {
     private let dsp = TapeDSPProcessor()
     private let playingFlag = Atomic<Bool>(false)
     private let endSignaledFlag = Atomic<Bool>(false)
+    private let errorSignaledFlag = Atomic<Bool>(false)
     private let playedFrames = Atomic<Int>(0)
     private let startFrame = Atomic<Int>(0)
     private let sampleRateBits = Atomic<UInt64>(Double(48_000).bitPattern)
@@ -64,6 +65,7 @@ final class DSPPlaybackCore: @unchecked Sendable {
     func beginTrack(url: URL, startFrame: AVAudioFramePosition, epoch: UInt64) throws -> Double {
         playingFlag.store(false, ordering: .releasing)
         endSignaledFlag.store(false, ordering: .releasing)
+        errorSignaledFlag.store(false, ordering: .releasing)
         waitForRenderQuiescence()
         let rate = try decoder.start(url: url, startFrame: startFrame, epoch: epoch)
         self.startFrame.store(Int(startFrame), ordering: .releasing)
@@ -82,6 +84,7 @@ final class DSPPlaybackCore: @unchecked Sendable {
     func halt() {
         playingFlag.store(false, ordering: .releasing)
         endSignaledFlag.store(false, ordering: .releasing)
+        errorSignaledFlag.store(false, ordering: .releasing)
         waitForRenderQuiescence()
         decoder.stop()
         ring.reset()
@@ -90,6 +93,11 @@ final class DSPPlaybackCore: @unchecked Sendable {
     /// Consumes a one-shot natural-end signal from the non-real-time control thread.
     func takeEndSignaled() -> Bool {
         endSignaledFlag.exchange(false, ordering: .acquiringAndReleasing)
+    }
+
+    /// P2-8: Consumes a one-shot streaming decode error signal (distinct from normal EOF).
+    func takeErrorSignaled() -> Bool {
+        errorSignaledFlag.exchange(false, ordering: .acquiringAndReleasing)
     }
 
     func readPosition() -> (offset: Double, sampleRate: Double, hostTime: UInt64)? {
@@ -139,7 +147,11 @@ final class DSPPlaybackCore: @unchecked Sendable {
             memset(outR + got, 0, (n - got) * MemoryLayout<Float>.size)
             if ring.eofFlag.load(ordering: .acquiring) && ring.availableToRead == 0 {
                 playingFlag.store(false, ordering: .releasing)
-                endSignaledFlag.store(true, ordering: .releasing)
+                if ring.decodeErrorFlag.load(ordering: .acquiring) {
+                    errorSignaledFlag.store(true, ordering: .releasing)
+                } else {
+                    endSignaledFlag.store(true, ordering: .releasing)
+                }
             } else {
                 _ = underrunCount.wrappingAdd(1, ordering: .relaxed)
             }
@@ -214,7 +226,11 @@ final class TapeAudioEngine {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(40))
                 guard let self else { return }
-                if self.dspCore.takeEndSignaled(), let ticket = self.activeTicket {
+                if self.dspCore.takeErrorSignaled(), let ticket = self.activeTicket {
+                    let failedTrack = self.currentTrack
+                    self.halt()
+                    self.onCrossTrackFailed?(ticket, failedTrack, "音频流解码失败（文件可能损坏）")
+                } else if self.dspCore.takeEndSignaled(), let ticket = self.activeTicket {
                     self.advanceOrFinish(ticket: ticket, generation: self.scheduleGeneration, finishedTrack: self.currentTrack)
                 }
             }
@@ -455,6 +471,28 @@ final class TapeAudioEngine {
         trackDurations = durations
         trackSampleRates = rates
         return durations
+    }
+
+    /// P2-11: Off-MainActor audio file probing so opening multi-track albums never blocks UI!
+    func prepareAsync(urls: [URL]) async throws -> [Double] {
+        halt()
+        let probed: [(Double, Double)] = try await Task.detached(priority: .userInitiated) {
+            var results: [(Double, Double)] = []
+            results.reserveCapacity(urls.count)
+            for url in urls {
+                let file = try AVAudioFile(forReading: url)
+                let rate = file.processingFormat.sampleRate
+                guard rate.isFinite, rate > 0, file.length > 0 else {
+                    throw EngineError.invalidAudioFile(url.lastPathComponent)
+                }
+                results.append((Double(file.length) / rate, rate))
+            }
+            return results
+        }.value
+        trackURLs = urls
+        trackDurations = probed.map(\.0)
+        trackSampleRates = probed.map(\.1)
+        return trackDurations
     }
 
     func start(ticket: Deck.Ticket, track index: Int, at seconds: Double) throws {

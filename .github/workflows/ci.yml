@@ -40,9 +40,29 @@ jobs:
           xcodebuild -project Cassette.xcodeproj -target Cassette \
             -sdk iphonesimulator -configuration Debug \
             SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
-          xcodebuild -project Cassette.xcodeproj -target CassetteWidget \
-            -sdk iphonesimulator -configuration Debug \
-            SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+          ls -ld /tmp/ci-cassette-sim/Debug-iphonesimulator/Cassette.app/PlugIns/CassetteWidget.appex
           xcodebuild -project Cassette.xcodeproj -target CassetteUITests \
             -sdk iphonesimulator -configuration Debug \
             SYMROOT=/tmp/ci-cassette-sim ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+
+      - name: Run Live Simulator XCUITests (Stage 1 E2E Gate)
+        run: |
+          SIM_UDID="$(xcrun simctl list devices available | grep -E 'iPhone 1[4-9]' | head -n 1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')"
+          if [[ -z "$SIM_UDID" ]]; then
+            SIM_UDID="$(xcrun simctl list devices available | grep 'iPhone' | head -n 1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')"
+          fi
+          echo "Running CassetteUITests on iOS Simulator UDID: $SIM_UDID"
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcodebuild -project Cassette.xcodeproj -scheme Cassette \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath /tmp/CassetteUITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO test
+
+      - name: Upload XCUITest .xcresult Bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cassette-simulator-xcresult
+          path: /tmp/CassetteUITests.xcresult
+          if-no-files-found: ignore

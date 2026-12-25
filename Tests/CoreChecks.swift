@@ -547,6 +547,11 @@ struct CoreChecks {
             let pEarly = geom.pose(at: 5.0, duration: 120.0)
             let pLater = geom.pose(at: 10.0, duration: 120.0)
             expect(pLater.supplyAngle > pEarly.supplyAngle && pLater.supplyAngle > 2 * .pi, "P2-13 ReelGeometry supplyAngle is continuous & unwrapped")
+
+            // 9. P2-12 Shared 3D perspective DeckProjection shifts key & reel centers under yaw/pitch orbit
+            let projFront = DeckProjection(viewSize: CGSize(width: 390, height: 424), yawDegrees: 0, pitchDegrees: 0)
+            let projOrbit = DeckProjection(viewSize: CGSize(width: 390, height: 424), yawDegrees: -16, pitchDegrees: 8)
+            expect(abs(projOrbit.sixKeyGeometry().centerX - projFront.sixKeyGeometry().centerX) > 2.0 && abs(projOrbit.leftReelCenter.y - projFront.leftReelCenter.y) > 1.0, "P2-12 DeckProjection tracks 3D perspective yaw/pitch orbit")
         } catch {
             fatalError("V14/V16/V17/V17.1 checks failed: \(error)")
         }
