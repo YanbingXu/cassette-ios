@@ -113,23 +113,20 @@ struct CassetteEditorSheet: View {
                 }
                 accentPicker(selection: $editAccent)
                 if let tape = controller.activeTape, tape.sourceType == .local {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        HStack {
-                            Label(
-                                controller.language == .en ? "Choose Cover Photo" : "从相册选择自定义封面",
-                                systemImage: "photo.on.rectangle.angled"
-                            )
-                            Spacer()
-                            if let cg = controller.activeCoverImage {
-                                Image(decorative: cg, scale: 1.0)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 32, height: 32)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
+                    let photoLabelText = controller.language == .en ? "Choose Cover Photo" : "从相册选择自定义封面"
+                    let currentCover = controller.activeCoverImage
+                    HStack {
+                        PhotosPicker(photoLabelText, selection: $selectedPhotoItem, matching: .images)
+                            .accessibilityIdentifier("editor.btn.pickphoto")
+                        Spacer()
+                        if let cg = currentCover {
+                            Image(decorative: cg, scale: 1.0)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 32, height: 32)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                     }
-                    .accessibilityIdentifier("editor.btn.pickphoto")
                     .onChange(of: selectedPhotoItem) { _, newItem in
                         guard let newItem, let tapeID = controller.activeTape?.id else { return }
                         Task {
