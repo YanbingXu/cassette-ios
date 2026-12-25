@@ -42,6 +42,9 @@ struct AppleMusicBrowserSheet: View {
                     Toggle(controller.tr("am.use_mock"), isOn: $useMockCatalog)
                         .font(.caption)
                         .accessibilityIdentifier("am.mockToggle")
+                        .onChange(of: useMockCatalog) { _, enabled in
+                            if enabled { runSearch() }
+                        }
                 } footer: {
                     Text(controller.tr("am.simulator_note"))
                         .font(.caption2)

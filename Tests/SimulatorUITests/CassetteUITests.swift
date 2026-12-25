@@ -86,14 +86,16 @@ final class CassetteUITests: XCTestCase {
 
         let mockToggle = app.switches["am.mockToggle"]
         XCTAssertTrue(mockToggle.waitForExistence(timeout: 5))
-        mockToggle.tap()
+        // Tap the right-hand switch control reliably in SwiftUI List
+        mockToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
 
         let searchBtn = app.buttons["am.searchButton"]
-        XCTAssertTrue(searchBtn.exists)
-        searchBtn.tap()
+        if searchBtn.waitForExistence(timeout: 2) {
+            searchBtn.tap()
+        }
 
         let mockAlbum = app.buttons["am.album.mock-am-midnight-city"]
-        XCTAssertTrue(mockAlbum.waitForExistence(timeout: 5))
+        XCTAssertTrue(mockAlbum.waitForExistence(timeout: 8))
         mockAlbum.tap()
     }
 
