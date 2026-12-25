@@ -6,9 +6,11 @@ final class CassetteUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = ["-CASSETTE_TEST_LIBRARY", "-CASSETTE_SKIP_ANIM"]
-        app.launch()
+        MainActor.assumeIsolated {
+            app = XCUIApplication()
+            app.launchArguments = ["-CASSETTE_TEST_LIBRARY", "-CASSETTE_SKIP_ANIM"]
+            app.launch()
+        }
     }
 
     func test01_ColdLaunchDirect3DKeysAndNoDefaultMock() throws {
