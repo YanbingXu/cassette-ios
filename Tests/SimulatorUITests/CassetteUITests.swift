@@ -4,13 +4,11 @@ import XCTest
 final class CassetteUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         continueAfterFailure = false
-        MainActor.assumeIsolated {
-            app = XCUIApplication()
-            app.launchArguments = ["-CASSETTE_TEST_LIBRARY", "-CASSETTE_SKIP_ANIM"]
-            app.launch()
-        }
+        app = XCUIApplication()
+        app.launchArguments = ["-CASSETTE_TEST_LIBRARY", "-CASSETTE_SKIP_ANIM"]
+        app.launch()
     }
 
     func test01_ColdLaunchDirect3DKeysAndNoDefaultMock() throws {
